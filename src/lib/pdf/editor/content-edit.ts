@@ -1,6 +1,7 @@
 import type {
   PDFDict,
   PDFDocument,
+  PDFFont,
   PDFName,
   PDFObject,
   PDFPage,
@@ -47,6 +48,8 @@ import {
   type FontInfo,
   type SubstituteStyle,
 } from "./pdf-fonts";
+import { pushLines, writtenWidth } from "./line-push";
+import type { RestOfLine, TextSetting } from "./model";
 import { ownFontCovers, substituteLabel } from "./runs";
 import { shapedRefusal } from "./shaped-runs";
 import { needsUnicodeFace, standardFontKey } from "./text";
@@ -71,11 +74,19 @@ import { needsUnicodeFace, standardFontKey } from "./text";
 
 export type RedactFill = "black" | "white";
 
+/**
+ * How much further than the editor said a line may go, points: its widths and
+ * these differ by a hair, and what it called room must be room here.
+ */
+const ROOM_SLACK = 3;
+
 export interface RetextRequest {
   id: string;
   run: RunGeometry;
   /** The replacement: drawn where the run began. Empty removes the run. */
   text: string;
+  /** The rest of its line, which longer words move along (`line-push.ts`). */
+  line?: RestOfLine;
   /** `text` is a whole paragraph's (`paragraph-export.ts`), `run` its first. */
   paragraph?: ParagraphRequest;
 }
@@ -161,6 +172,8 @@ export interface RunDescription {
    * and like scripts. Null when it has no glyphs.
    */
   span: [number, number] | null;
+  /** How wide what is written in its place is. Null when it has no glyphs. */
+  setting: TextSetting | null;
   visible: boolean;
   /** Painted with an invisible render mode (an OCR text layer), or clear. */
   invisible: boolean;
@@ -395,6 +408,21 @@ function startOf(
   return [a, b, c, d, at.x, at.y];
 }
 
+/** `tm` moved `by` points of the page along the baseline of `run`. */
+function movedAlong(
+  [a, b, c, d, e, f]: Mat,
+  ctm: Mat,
+  { transform: [x, y] }: RunGeometry,
+  by: number,
+): Mat {
+  const back = invert(ctm);
+  if (!back) return [a, b, c, d, e, f];
+  const size = Math.hypot(x, y) || 1;
+  const at = apply(ctm, e, f);
+  const to = apply(back, at.x + (by * x) / size, at.y + (by * y) / size);
+  return [a, b, c, d, to.x, to.y];
+}
+
 function spanOf(
   glyphs: readonly GlyphRef[],
   run: RunGeometry,
@@ -408,6 +436,39 @@ function spanOf(
     return [pen, 2 * centre - pen];
   });
   return [Math.min(...ends), Math.max(...ends)];
+}
+
+/** What a unit of text space is on the page, along `dx, dy`, for a glyph. */
+function unitAlong({ show, index }: GlyphRef, dx: number, dy: number): number {
+  const [a, b] = mul(show.glyphs[index]!.tm, show.ctm);
+  return a * dx + b * dy;
+}
+
+/** The numbers `applyContentEdits` writes a replacement for `lead` with. */
+function settingOf(
+  lead: GlyphRef,
+  { transform: [a, b] }: RunGeometry,
+  codes: ReadonlyMap<string, number>,
+): TextSetting {
+  const { font, fs, tc, tw, th } = lead.show;
+  const size = Math.hypot(a, b) || 1;
+  const unit = th * unitAlong(lead, a / size, b / size);
+  const widths = [...codes.values()].map((code) => {
+    const bytes = font!.codeBytes(code);
+    const word = bytes.length === 1 && bytes[0] === 32 ? tw : 0;
+    return (font!.width(code) * fs + tc + word) * unit;
+  });
+  const set = {
+    size: fs * unit * (font?.own()?.em ?? 1),
+    letter: tc * unit,
+    word: tw * unit,
+  };
+  const space = widths[[...codes.keys()].indexOf(" ")];
+  return {
+    ...set,
+    space: space ?? 0.25 * set.size + set.letter + set.word,
+    widths,
+  };
 }
 
 /** Describe the run at `run` on an analysed page. */
@@ -448,6 +509,7 @@ export function describeRun(
     glyphCount: glyphs.length,
     lead: first ?? null,
     span: spanOf(glyphs, run),
+    setting: first ? settingOf(first, run, codes) : null,
     visible: glyphs.length > 0,
     invisible,
     font,
@@ -464,15 +526,21 @@ export function describeRun(
 
 /* ------------------------------ rewriting ------------------------------ */
 
-/** A show rewritten as a TJ without the removed glyphs. */
+/**
+ * A show rewritten as a TJ without the removed glyphs, and with each of the
+ * `moved` ones that far along, in the numbers of a TJ. What comes after them
+ * stands where it did.
+ */
 function rewriteShow(
   show: TextShow,
-  removed: Set<number>,
+  removed: ReadonlySet<number>,
   source: string,
+  moved: ReadonlyMap<number, number> = new Map(),
 ): string {
   const parts: string[] = [];
   const scale = show.fs * show.th;
   let pending = 0;
+  let shift = 0;
   const flushNum = () => {
     if (pending !== 0) parts.push(num(pending));
     pending = 0;
@@ -495,10 +563,19 @@ function rewriteShow(
       if (removed.has(i)) {
         flushKept();
         pending += scale === 0 ? 0 : (-g.tx * 1000) / scale;
-      } else kept.push(...g.bytes);
+      } else {
+        const by = moved.get(i) ?? 0;
+        if (by !== shift) {
+          flushKept();
+          pending += by - shift;
+          shift = by;
+        }
+        kept.push(...g.bytes);
+      }
     }
     flushKept();
   }
+  pending -= shift;
   flushNum();
   const array = `[${parts.join(" ")}] TJ`;
   if (show.op === "'") return `T* ${array}`;
@@ -511,6 +588,8 @@ function rewriteShow(
 
 interface StreamEdit {
   removed: Map<TextShow, Set<number>>;
+  /** Letters that go along the line, and how far, in the numbers of a TJ. */
+  moved: Map<TextShow, Map<number, number>>;
   /** Do operators to point at a new XObject name. */
   renames: Map<number, string>;
   /** BDC operators whose property list named what was in them. */
@@ -519,6 +598,7 @@ interface StreamEdit {
 
 const emptyEdit = (): StreamEdit => ({
   removed: new Map(),
+  moved: new Map(),
   renames: new Map(),
   silenced: new Map(),
 });
@@ -531,15 +611,80 @@ function markRemoved(edits: Map<StreamAnalysis, StreamEdit>, g: GlyphRef) {
   set.add(g.index);
 }
 
+/** Move a glyph `by` points along `dx, dy`. */
+function markMoved(
+  edits: Map<StreamAnalysis, StreamEdit>,
+  g: GlyphRef,
+  by: number,
+  [dx, dy]: readonly [number, number],
+) {
+  const { show, index } = g;
+  const unit = show.fs * show.th * unitAlong(g, dx, dy);
+  if (unit === 0) return;
+  let e = edits.get(g.stream);
+  if (!e) edits.set(g.stream, (e = emptyEdit()));
+  let map = e.moved.get(show);
+  if (!map) e.moved.set(show, (map = new Map()));
+  map.set(index, (-by * 1000) / unit);
+}
+
+/**
+ * A link on words that move goes with them. Only its place is written, in an
+ * array of its own: another annotation may share the old one.
+ */
+function moveLinks(
+  lib: PdfLibModule,
+  doc: PDFDocument,
+  page: PDFPage,
+  moved: readonly { box: Box; x: number; y: number }[],
+) {
+  const { PDFName, PDFArray, PDFDict, PDFNumber } = lib;
+  const annots = page.node.Annots()?.asArray() ?? [];
+  for (const item of annots) {
+    const a = doc.context.lookup(item);
+    if (!(a instanceof PDFDict)) continue;
+    if (doc.context.lookup(a.get(PDFName.of("Subtype"))) !== PDFName.of("Link"))
+      continue;
+    const numbers = (key: string) => {
+      const list = doc.context.lookup(a.get(PDFName.of(key)));
+      if (!(list instanceof PDFArray)) return null;
+      const out = list.asArray().map((n) => {
+        const v = doc.context.lookup(n);
+        return v instanceof PDFNumber ? v.asNumber() : NaN;
+      });
+      return out.every(Number.isFinite) ? out : null;
+    };
+    const rect = numbers("Rect");
+    if (rect?.length !== 4) continue;
+    const x = (rect[0]! + rect[2]!) / 2;
+    const y = (rect[1]! + rect[3]!) / 2;
+    const by = moved.find(
+      ({ box }) => box.x0 < x && x < box.x1 && box.y0 < y && y < box.y1,
+    );
+    if (!by) continue;
+    const put = (key: string, list: number[] | null) => {
+      if (list)
+        a.set(
+          PDFName.of(key),
+          doc.context.obj(list.map((n, i) => n + (i % 2 ? by.y : by.x))),
+        );
+    };
+    put("Rect", rect);
+    put("QuadPoints", numbers("QuadPoints"));
+  }
+}
+
 function rewriteBytes(stream: StreamAnalysis, edit: StreamEdit): Uint8Array {
   const replacements: OpReplacement[] = [];
-  for (const [show, removed] of edit.removed) {
-    if (removed.size === 0) continue;
+  for (const show of new Set([...edit.removed.keys(), ...edit.moved.keys()])) {
+    const removed = edit.removed.get(show) ?? new Set();
+    const moved = edit.moved.get(show);
+    if (removed.size === 0 && !moved) continue;
     const op = stream.ops[show.opIndex]!;
     const src = String.fromCharCode(...stream.bytes.subarray(op.start, op.end));
     replacements.push({
       index: show.opIndex,
-      bytes: asciiBytes(rewriteShow(show, removed, src)),
+      bytes: asciiBytes(rewriteShow(show, removed, src, moved)),
     });
   }
   for (const [opIndex, name] of edit.renames) {
@@ -983,7 +1128,14 @@ export async function applyContentEdits(
   // 1. Edit text: the glyphs each run painted.
   const anchors = new Map<
     string,
-    { lead: GlyphRef; tm: Mat; desc: RunDescription }
+    {
+      lead: GlyphRef;
+      tm: Mat;
+      desc: RunDescription;
+      text: string;
+      /** The face that stands in for its own font, or null. */
+      face: PDFFont | null;
+    }
   >();
   for (const r of retext) {
     if (r.paragraph) continue;
@@ -996,7 +1148,76 @@ export async function applyContentEdits(
     for (const g of glyphs) markRemoved(edits, g);
     removedGlyphs += glyphs.length;
     const lead = desc.lead!;
-    anchors.set(r.id, { lead, tm: startOf(glyphs, lead, r.run), desc });
+    const text = r.text
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/[\u0000-\u001f]/g, "");
+    let face: PDFFont | null = null;
+    if (
+      text.trim().length > 0 &&
+      !(lead.show.font?.ref && ownFontCovers(desc.ownChars, text))
+    ) {
+      const sub = desc.substitute;
+      if (!options.embedFont) {
+        throw new Error("a replacement run needs a font embedder");
+      }
+      face = await options.embedFont(
+        doc,
+        [text],
+        needsUnicodeFace(text)
+          ? "sans"
+          : standardFontKey(sub.font, sub.bold, sub.italic),
+      );
+    }
+    anchors.set(r.id, {
+      lead,
+      tm: startOf(glyphs, lead, r.run),
+      desc,
+      text,
+      face,
+    });
+  }
+
+  // The rest of each line, moved along by words that are longer than the old.
+  const pushed = pushLines(
+    retext
+      .filter((r) => !r.paragraph)
+      .map((r) => ({
+        ...r,
+        text: anchors.get(r.id)!.text,
+        size: Math.hypot(r.run.transform[2], r.run.transform[3]),
+      })),
+    ({ id, text }) => {
+      const { desc, face } = anchors.get(id)!;
+      return writtenWidth({ ...desc, ...desc.substitute }, text, (_, s, size) =>
+        face!.widthOfTextAtSize(s, size),
+      );
+    },
+    redact.map((r) => r.box),
+    ROOM_SLACK,
+  );
+  if ([...pushed.over.values()].includes("box"))
+    throw new PdfEngineError(
+      `Text you edited on ${where} runs under a redaction box. Remove the edit or the box first.`,
+    );
+  const movedWords: { box: Box; x: number; y: number }[] = [];
+  for (const { mate, by } of pushed.mates) {
+    const [a, b] = mate.transform;
+    const size = Math.hypot(a, b) || 1;
+    const way = [a / size, b / size] as const;
+    const glyphs = glyphsInRun(analysis, mate);
+    if (glyphs.length === 0) continue;
+    for (const g of glyphs) markMoved(edits, g, by, way);
+    const cells = glyphs.map((g) => g.show.glyphs[g.index]!.box);
+    movedWords.push({
+      box: {
+        x0: Math.min(...cells.map((c) => c.x0)),
+        y0: Math.min(...cells.map((c) => c.y0)),
+        x1: Math.max(...cells.map((c) => c.x1)),
+        y1: Math.max(...cells.map((c) => c.y1)),
+      },
+      x: by * way[0],
+      y: by * way[1],
+    });
   }
 
   // Whole paragraphs: every line from the first that changed.
@@ -1209,7 +1430,7 @@ export async function applyContentEdits(
     const s = form.analysis;
     if (!s) continue;
     const e = edits.get(s);
-    if (!e || (e.removed.size === 0 && e.renames.size === 0)) continue;
+    if (!e || e.removed.size + e.moved.size + e.renames.size === 0) continue;
     const src = ctx.lookup(form.ref ?? undefined);
     if (!(src instanceof PDFStream)) continue;
     const mcids = new Set<number>();
@@ -1233,7 +1454,8 @@ export async function applyContentEdits(
   dropStaleNames(analysis, pageEdit.renames);
   silence(analysis, pageEdit, touched.mcids);
 
-  const pageChanged = pageEdit.removed.size > 0 || pageEdit.renames.size > 0;
+  const pageChanged =
+    pageEdit.removed.size + pageEdit.moved.size + pageEdit.renames.size > 0;
   if (pageChanged) {
     // Wrapped in q … Q so whatever state the original leaves open cannot
     // reach the replacements and objects drawn after it.
@@ -1246,6 +1468,7 @@ export async function applyContentEdits(
     page.node.set(PDFName.of("Contents"), ctx.obj([ref]));
   }
   if (pageRes) page.node.set(PDFName.of("Resources"), pageRes);
+  if (movedWords.length > 0) moveLinks(lib, doc, page, movedWords);
   if (doomedAnnots.size > 0 && annots instanceof PDFArray) {
     const keep = annots.asArray().filter((a) => {
       if (doomedAnnots.has(a)) return false;
@@ -1275,9 +1498,7 @@ export async function applyContentEdits(
       continue;
     }
     const anchor = anchors.get(r.id)!;
-    const text = r.text
-      .replace(/[\r\n\t]+/g, " ")
-      .replace(/[\u0000-\u001f]/g, "");
+    const { text, face } = anchor;
     if (text.trim().length === 0) {
       outcomes.push({
         id: r.id,
@@ -1293,29 +1514,23 @@ export async function applyContentEdits(
     // How much larger the letters look than the size they are set at.
     let look = 1;
     const font = show.font;
-    if (font && font.ref && ownFontCovers(anchor.desc.ownChars, text)) {
-      key = page.node.newFontDictionary("EditF", font.ref);
-      shown = ownText(font, anchor.desc.codes, text);
+    if (!face) {
+      key = page.node.newFontDictionary("EditF", font!.ref!);
+      shown = ownText(font!, anchor.desc.codes, text);
       used = "own";
     } else {
-      const sub = anchor.desc.substitute;
-      const face = needsUnicodeFace(text)
-        ? "sans"
-        : standardFontKey(sub.font, sub.bold, sub.italic);
-      if (!options.embedFont) {
-        throw new Error("a replacement run needs a font embedder");
-      }
-      const embedded = await options.embedFont(doc, [text], face);
-      key = page.node.newFontDictionary(embedded.name, embedded.ref);
-      shown = `${embedded.encodeText(text).toString()} Tj`;
-      used = substituteLabel(sub, text);
+      key = page.node.newFontDictionary(face.name, face.ref);
+      shown = `${face.encodeText(text).toString()} Tj`;
+      used = substituteLabel(anchor.desc.substitute, text);
       look = font?.own()?.em ?? 1;
     }
+    const by = pushed.edits.get(r.id) ?? 0;
+    const tm = by ? movedAlong(anchor.tm, show.ctm, r.run, by) : anchor.tm;
     const fill = fillOps(anchor.lead);
     const m = (x: Mat) => x.map(num).join(" ");
     const tr = show.tr >= 4 ? show.tr - 4 : show.tr;
     lines.push(
-      `q ${m(show.ctm)} cm ${opacityOps(page, show)}${fill} BT ${key.toString()} ${num(show.fs * look)} Tf ${num(show.th * 100)} Tz ${num(show.tc)} Tc ${num(show.tw)} Tw ${num(show.ts)} Ts ${tr} Tr ${m(anchor.tm)} Tm ${shown} ET Q`,
+      `q ${m(show.ctm)} cm ${opacityOps(page, show)}${fill} BT ${key.toString()} ${num(show.fs * look)} Tf ${num(show.th * 100)} Tz ${num(show.tc)} Tc ${num(show.tw)} Tw ${num(show.ts)} Ts ${tr} Tr ${m(tm)} Tm ${shown} ET Q`,
     );
     outcomes.push({
       id: r.id,

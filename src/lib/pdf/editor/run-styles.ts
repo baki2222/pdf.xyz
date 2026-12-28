@@ -100,6 +100,7 @@ export async function openRunStyles(
         ownChars: d.ownChars,
         fontName: d.fontName,
         span: d.span,
+        setting: d.setting,
         refusal: d.refusal ?? shapedRefusal(lib, a.page, geometry),
         invisible: d.invisible,
       };

@@ -105,8 +105,10 @@ import {
   textEditFromRun,
   typedOver,
   type FindMatch,
+  type RunStyle,
   type TextRun,
 } from "@/lib/pdf/editor/runs";
+import { restOfLine } from "@/lib/pdf/editor/line-push";
 import { CSS_FONT_STACK, needsUnicodeFace } from "@/lib/pdf/editor/text";
 import {
   quadsBounds,
@@ -148,6 +150,13 @@ import {
   type ParagraphOutline,
   type TextUnit,
 } from "./paragraph-editor";
+import {
+  LinesUnder,
+  OverNotice,
+  OverWarning,
+  usePushedLines,
+  type PushedLines,
+} from "./pushed-lines";
 import { textEditNote } from "./text-edit-note";
 import { HitArea, ObjectShape } from "./object-svg";
 import { PageCanvas } from "./page-canvas";
@@ -971,6 +980,33 @@ export function WysiwygEditor({
     return out;
   }, [runs, styles, sourceOf]);
 
+  /** A new edit of `run`, with the rest of its line. */
+  const lineEdit = useCallback(
+    (reader: RunStyleReader, run: TextRun, style: RunStyle, text?: string) => {
+      const source = sourceOf(run.page) ?? -1;
+      const frame = frames?.[run.page];
+      return textEditFromRun(
+        newObjectId(),
+        run,
+        style,
+        text,
+        frame &&
+          restOfLine(
+            run,
+            runsRef.current[run.page] ?? [],
+            (r) => reader.style(source, r),
+            frame,
+          ),
+      );
+    },
+    [frames, sourceOf],
+  );
+  const pushed = usePushedLines(state, kit, frames);
+  const pushedRef = useRef(pushed);
+  useLayoutEffect(() => {
+    pushedRef.current = pushed;
+  }, [pushed]);
+
   /** Each edited run's edit, by run key. */
   const editOfRun = useMemo(() => {
     const map = new Map<string, TextEditObject>();
@@ -1085,7 +1121,7 @@ export function WysiwygEditor({
             refused += ms.length;
             continue;
           }
-          const added = textEditFromRun(newObjectId(), run, style, next);
+          const added = lineEdit(reader, run, style, next);
           changes.push({ id: added.id, before: null, after: added, at: at++ });
         }
         replaced += ms.length;
@@ -1106,6 +1142,7 @@ export function WysiwygEditor({
       dispatch,
       find.query,
       find.replacement,
+      lineEdit,
       loadStyles,
       relayParagraph,
       sourceOf,
@@ -1836,18 +1873,13 @@ export function WysiwygEditor({
         return;
       }
       setRunNotice(null);
-      const id = newObjectId();
+      const base = lineEdit(reader, run, style);
       dispatch({
         type: "startEdit",
-        edit: {
-          id,
-          isNew: true,
-          text: run.str,
-          base: textEditFromRun(id, run, style),
-        },
+        edit: { id: base.id, isNew: true, text: run.str, base },
       });
     },
-    [dispatch, editExisting, loadStyles, sourceOf],
+    [dispatch, editExisting, lineEdit, loadStyles, sourceOf],
   );
 
   /* ------------------------------ pointer ------------------------------ */
@@ -2199,7 +2231,7 @@ export function WysiwygEditor({
             markSelectedText(
               d.tool,
               d.page,
-              runsRef.current[d.page] ?? [],
+              (runsRef.current[d.page] ?? []).map(pushedRef.current.run),
               d.start,
               d.current,
               stateRef.current.defaults,
@@ -2301,7 +2333,7 @@ export function WysiwygEditor({
             obj = markSelectedText(
               d.tool,
               d.page,
-              runsRef.current[d.page] ?? [],
+              (runsRef.current[d.page] ?? []).map(pushedRef.current.run),
               d.start,
               d.start,
               s.defaults,
@@ -2569,6 +2601,7 @@ export function WysiwygEditor({
       onStack={stack}
       pageIds={pageIds}
       refusal={kit?.refusal}
+      over={pushed.over}
     />
   ) : state.tool === "edittext" ? (
     <p className="text-muted text-xs leading-relaxed" data-edit-text-help="">
@@ -2719,6 +2752,21 @@ export function WysiwygEditor({
       </div>
     ) : null;
 
+  const linesOver = (
+    <OverNotice
+      all={pushed.all}
+      onShow={(edit) => {
+        dispatch({ type: "endEdit" });
+        dispatch({ type: "select", ids: [edit.id] });
+        const slot = layout.slots[edit.page];
+        const el = viewport.current;
+        if (slot && el)
+          el.scrollTo({
+            top: Math.max(0, slot.top + edit.y * scale - el.clientHeight / 3),
+          });
+      }}
+    />
+  );
   const waiting = found?.for === pages && (
     <found.Waiting
       found={found}
@@ -3032,10 +3080,13 @@ export function WysiwygEditor({
                     runsRead={runs[slot.index]?.length ?? null}
                     runs={
                       state.tool === "edittext"
-                        ? (editableRuns[slot.index]?.filter(
-                            (r) =>
-                              !editOfRun.has(r.key) && !inParagraph.has(r.key),
-                          ) ?? null)
+                        ? (editableRuns[slot.index]
+                            ?.filter(
+                              (r) =>
+                                !editOfRun.has(r.key) &&
+                                !inParagraph.has(r.key),
+                            )
+                            .map(pushed.run) ?? null)
                         : null
                     }
                     noText={
@@ -3073,7 +3124,9 @@ export function WysiwygEditor({
                               }));
                             const text = edit?.text ?? run.str;
                             const len = Math.max(1, text.length);
-                            const r = run.rect;
+                            const r = edit
+                              ? pushed.placed({ ...edit, ...run.rect })
+                              : pushed.run(run).rect;
                             const flat = Math.abs(run.angle) < 1;
                             return [
                               {
@@ -3092,7 +3145,13 @@ export function WysiwygEditor({
                           })
                         : []
                     }
-                    onRunActivate={(run) => void startRetext(run)}
+                    pushed={pushed}
+                    onRunActivate={({ key }) => {
+                      const run = runsRef.current[slot.index]?.find(
+                        (r) => r.key === key,
+                      );
+                      if (run) void startRetext(run);
+                    }}
                     previewNew={Object.values(state.preview ?? {}).filter(
                       (o) =>
                         o.page === slot.index &&
@@ -3110,7 +3169,11 @@ export function WysiwygEditor({
                       else pageEls.current.delete(slot.index);
                     }}
                     onPointerDown={onPagePointerDown}
-                    onDoubleClickObject={(obj) => {
+                    onDoubleClickObject={({ id }) => {
+                      const obj = stateRef.current.objects.find(
+                        (o) => o.id === id,
+                      );
+                      if (!obj) return;
                       if (
                         obj.kind === "text" ||
                         obj.kind === "note" ||
@@ -3192,6 +3255,7 @@ export function WysiwygEditor({
             {toolbar}
           </div>
           {waiting}
+          {linesOver}
           <div className="[&_[data-run-dock]]:mx-0 [&_[data-run-dock]]:shadow-none">
             {runBar}
           </div>
@@ -3199,6 +3263,7 @@ export function WysiwygEditor({
       ) : (
         <>
           {waiting}
+          {linesOver}
           {runBar}
         </>
       )}
@@ -3299,6 +3364,7 @@ function PageSheet({
   onParagraphStart,
   outlines,
   findHits,
+  pushed,
   onRunActivate,
   previewNew,
   shown,
@@ -3351,6 +3417,8 @@ function PageSheet({
   /** How many text runs have been read on this page, or null (not read). */
   runsRead: number | null;
   findHits: { rect: Rect; current: boolean }[];
+  /** Where the rest of an edited line is. */
+  pushed: PushedLines;
   onRunActivate: (run: TextRun) => void;
   previewNew: EditorObject[];
   shown: (obj: EditorObject) => EditorObject;
@@ -3498,7 +3566,8 @@ function PageSheet({
               />
             ),
           )}
-          {drawn.map((obj) => {
+          <LinesUnder lines={drawn} pushed={pushed.on(index)} kit={kit} />
+          {drawn.map(pushed.placed).map((obj) => {
             const isSel = selected.includes(obj.id);
             return (
               <g
@@ -3580,7 +3649,7 @@ function PageSheet({
           {drawn
             .filter((o) => selected.includes(o.id) && editing?.id !== o.id)
             .map((obj) => {
-              const b = boundsOf(obj);
+              const b = boundsOf(pushed.placed(obj));
               if (obj.kind === "line") {
                 return (
                   <g key={`sel-${obj.id}`}>
@@ -3735,7 +3804,8 @@ function PageSheet({
           />
         ) : (
           <RunEditor
-            obj={editingObj}
+            obj={pushed.placed(editingObj)}
+            over={pushed.over(editingObj.id)}
             text={editing.text}
             kit={kit}
             scale={scale}
@@ -3929,6 +3999,7 @@ function FormFillLayer({
  */
 function RunEditor({
   obj,
+  over,
   text,
   kit,
   scale,
@@ -3936,6 +4007,8 @@ function RunEditor({
   onDone,
 }: {
   obj: TextEditObject;
+  /** What it runs over, when its line has no room for it. */
+  over: ReturnType<PushedLines["over"]>;
   text: string;
   kit: TextKit;
   scale: number;
@@ -3982,6 +4055,7 @@ function RunEditor({
         style={{ bottom: "calc(100% + 4px)" }}
       >
         {note.tag}
+        <OverWarning over={over} />
       </span>
       <input
         ref={ref}

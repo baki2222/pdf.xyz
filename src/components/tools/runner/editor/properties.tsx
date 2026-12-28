@@ -47,6 +47,7 @@ import {
 } from "@/lib/pdf/editor/quick-fields";
 import { needsUnicodeFace } from "@/lib/pdf/editor/text";
 import { ParagraphInfo, isParagraph } from "./paragraph-editor";
+import { OverWarning, type PushedLines } from "./pushed-lines";
 import { textEditNote } from "./text-edit-note";
 import {
   SIGNATURE_STYLE_LABEL,
@@ -250,6 +251,7 @@ export function PropertiesPanel({
   tool,
   className,
   refusal,
+  over,
 }: {
   selection: EditorObject[];
   /** The tool's bucket when nothing is selected. */
@@ -271,6 +273,8 @@ export function PropertiesPanel({
   pageIds?: readonly string[];
   /** See `TextKit.refusal`. */
   refusal?: (text: string) => string | null | undefined;
+  /** What an edited line runs over, by its id. */
+  over?: PushedLines["over"];
   className?: string;
 }) {
   const first = selection[0];
@@ -693,7 +697,11 @@ export function PropertiesPanel({
         (isParagraph(first) ? (
           <ParagraphInfo obj={first} />
         ) : (
-          <TextEditInfo obj={first} refused={refusal?.(first.text)} />
+          <TextEditInfo
+            obj={first}
+            refused={refusal?.(first.text)}
+            over={over?.(first.id)}
+          />
         ))}
 
       {onStack && selection.length > 0 && kind !== "textedit" && (
@@ -1028,10 +1036,13 @@ function FieldFields({
 function TextEditInfo({
   obj,
   refused,
+  over,
 }: {
   obj: TextEditObject;
   /** See `TextKit.refusal`. */
   refused: string | null | undefined;
+  /** What it runs over, when its line has no room for it. */
+  over: ReturnType<PushedLines["over"]>;
 }) {
   const note = textEditNote(obj, obj.text, refused);
   return (
@@ -1054,6 +1065,7 @@ function TextEditInfo({
           {note.panel}
         </p>
       )}
+      <OverWarning over={over} />
       <p className="text-muted text-[11px] leading-snug">
         The original words are removed from the file when you apply.
       </p>

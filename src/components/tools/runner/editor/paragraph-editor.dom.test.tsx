@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RetypedParagraph } from "@/lib/pdf/editor/model";
 import type { TextKit } from "./measure";
 import { ObjectShape } from "./object-svg";
+import { LinesUnder } from "./pushed-lines";
 import {
   ParagraphBox,
   ParagraphOutlineBox,
@@ -175,6 +176,13 @@ it("a line edited by itself is as faint on the page as in the file", () => {
   const shape = (opacity?: number) => {
     const { container } = render(
       <svg>
+        {/* The cover is under everything since 2026-12-28: the words of a
+            longer line lie over its other covers. */}
+        <LinesUnder
+          lines={[{ ...line, opacity }]}
+          pushed={{ edits: new Map(), mates: [], over: new Map() }}
+          kit={kit}
+        />
         <ObjectShape obj={{ ...line, opacity }} kit={kit} />
       </svg>,
     );

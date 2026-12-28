@@ -84,9 +84,8 @@ function Words({
 }
 
 /**
- * Edited page text: a white cover over the run as it was (the canvas still
- * shows the original until export removes it), and the new words on the
- * run's own baseline, size, colour and slant.
+ * Edited page text: the new words on the run's own baseline, size, colour and
+ * slant. The old ones are covered under every object (`LinesUnder`).
  */
 function EditedText({
   obj,
@@ -104,17 +103,8 @@ function EditedText({
         obj.text,
       )
     : CSS_FONT_STACK[obj.font];
-  const pad = Math.max(0.5, obj.size * 0.06);
   return (
     <>
-      <rect
-        data-cover=""
-        x={obj.x - pad}
-        y={obj.y - pad}
-        width={obj.width + pad * 2}
-        height={obj.height + pad * 2}
-        fill="#ffffff"
-      />
       {!hideWords && obj.text.length > 0 && (
         <text
           x={obj.baseX}
