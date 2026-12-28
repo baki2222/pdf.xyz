@@ -6,11 +6,19 @@
  * "this start gave up within N/2 steps on N characters" is a yes or a no that
  * reads the same on a busy CI machine as on an idle one.
  *
+ * It did not read the same in a busy PROCESS. Once an isolate has made enough
+ * code for regular expressions, V8 stops optimising the next ones, and the same
+ * pattern then takes up to 20 times the steps: on 2026-12-28 two patterns that are
+ * not slow went red in CI, the last two asked, because the test files that had run
+ * before in that thread, and this meter itself, had used the allowance up. So V8 is
+ * told not to optimise any pattern asked about here ({@link unoptimised}), and the
+ * numbers below are for that.
+ *
  * Two shapes are superlinear, and both have held the worker's one thread:
  *
  *  - every START is retried and each reads on through what follows (`<a…[^>]*>`
  *    on `<a<a<a…`, the fault of 2026-12-23): most starts pass a limit of half the
- *    text;
+ *    text, and find nothing that takes in what they read;
  *  - ONE start can split the same run in many ways: a single start passes a
  *    limit of many times the text.
  *
@@ -49,14 +57,35 @@ function limitedRegExp(): LimitedRegExp {
 }
 const limited = limitedRegExp();
 
+/**
+ * What `ask` answers while V8 optimises no pattern: the one state that no other
+ * code in the process can change. V8 compiles a pattern when it is first run, so
+ * the patterns must be made AND run inside.
+ */
+function unoptimised<T>(ask: () => T): T {
+  setFlagsFromString("--no-regexp-optimization");
+  try {
+    return ask();
+  } finally {
+    setFlagsFromString("--regexp-optimization");
+  }
+}
+
 /** Characters of hostile text per reading. */
 const LENGTH = 1_200;
 /** Where in the text a match is started: six places in its first half. */
 const STARTS = [0, 1, 2, 3, 4, 5].map((k) => (k * LENGTH) / 12);
 /** A start that reads all that follows passes this; a constant one is far below. */
 const PER_START = LENGTH / 2;
-/** A linear start stays under this however long its pattern is. */
-const ONE_START = 25 * LENGTH;
+/** A match this long took in what its start read: the next start is behind it. */
+const TAKES_IN = LENGTH / 4;
+/**
+ * A linear start stays under this. Measured 2026-12-28 on the worker's 475 patterns,
+ * in steps for each character, the same on Node 22 and 24: 57 at most for one that
+ * is linear, 237 for one that goes over 80 characters again from each, and 1,800
+ * or more for one that is quadratic.
+ */
+const ONE_START = 120 * LENGTH;
 
 const QUANTIFIER = /^(?:[*+?]|\{\d+(?:,\d*)?\})\??/;
 const GROUP_OPEN = /^\((?:\?(?:[:=!]|<[=!]|<\w+>))?/;
@@ -154,6 +183,23 @@ export function regExpsIn(file: string, text: string): FoundRegExp[] {
 export const hasUnbounded = (source: string): boolean =>
   instrumented(source) !== source;
 
+/** How many steps the first try of a pattern takes on `text`, as they are counted here. */
+export function stepsOn(source: string, flags: string, text: string): number {
+  return unoptimised(() => {
+    let [low, high] = [1, 1_000 * LENGTH];
+    while (low < high) {
+      const limit = Math.floor((low + high) / 2);
+      const stopped =
+        limited(`(?:${instrumented(source)})|([^]?)`, `${flags}y`, limit).exec(
+          text,
+        ) === null;
+      if (stopped) low = limit + 1;
+      else high = limit;
+    }
+    return low;
+  });
+}
+
 /** The length of {@link explodesOn}'s texts. */
 const SHORT = 240;
 
@@ -195,17 +241,30 @@ function textsFor(source: string, flags: string): Sample[] {
  * asked only about one start: how often it is tried is its caller's loop, which
  * `src/tests/hostile/parse-cost.test.ts` counts.
  */
-export function slowOn({
+export function slowOn(
+  asked: Pick<FoundRegExp, "source" | "flags" | "sticky">,
+): string | null {
+  return unoptimised(() => slowText(asked));
+}
+
+function slowText({
   source,
   flags,
   sticky,
 }: Pick<FoundRegExp, "source" | "flags" | "sticky">): string | null {
   const counted = `(?:${instrumented(source)})|([^]?)`;
+  const matched = limited(source, `${flags}y`, ONE_START);
   const perStart = limited(counted, `${flags}y`, PER_START);
   const oneStart = limited(counted, `${flags}y`, ONE_START);
   const passes = (pattern: RegExp, text: string, at: number) => {
     pattern.lastIndex = at;
     return pattern.exec(text) === null;
+  };
+  /** Read far from here, and leaves it all to be read again from the next place. */
+  const readsForNothing = (text: string, at: number) => {
+    if (!passes(perStart, text, at)) return false;
+    matched.lastIndex = at;
+    return (matched.exec(text)?.[0].length ?? 0) < TAKES_IN;
   };
   for (const { front, piece } of textsFor(source, flags)) {
     const text = front + piece.repeat(Math.ceil(LENGTH / piece.length)) + LAST;
@@ -214,7 +273,7 @@ export function slowOn({
     );
     const slow =
       (!sticky &&
-        starts.filter((at) => passes(perStart, text, at)).length >= 5) ||
+        starts.filter((at) => readsForNothing(text, at)).length >= 5) ||
       passes(oneStart, text, 0) ||
       passes(oneStart, text, starts[1]!);
     if (slow) return `${front}|${piece}`;
@@ -232,7 +291,13 @@ const EXPLODES = 20 * SHORT * SHORT;
  * between three repetitions. No limit on the size of a file, and no process with a
  * time limit, makes that a pattern to keep.
  */
-export function explodesOn({
+export function explodesOn(
+  asked: Pick<FoundRegExp, "source" | "flags">,
+): string | null {
+  return unoptimised(() => explodingText(asked));
+}
+
+function explodingText({
   source,
   flags,
 }: Pick<FoundRegExp, "source" | "flags">): string | null {
