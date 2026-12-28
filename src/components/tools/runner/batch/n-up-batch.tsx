@@ -19,7 +19,7 @@ import {
   type BatchFileOutput,
 } from "./settings-batch-runner";
 import type { OpenedPdf } from "./open-for-batch";
-import { undrawnMarksNote } from "../n-up/undrawn-marks";
+import { undrawnFieldsNote, undrawnMarksNote } from "../n-up/undrawn-marks";
 
 /** The options every file of a batch is laid out with. */
 export interface NUpBatchOptions {
@@ -36,7 +36,12 @@ export async function nUpOneFile(
   options: NUpBatchOptions,
 ): Promise<BatchFileOutput> {
   const result = await nUpPdf(bytes, { ...DEFAULT_N_UP_OPTIONS, ...options });
-  const note = undrawnMarksNote(result.undrawnMarks, "on the sheets");
+  const note = [
+    undrawnFieldsNote(result.undrawnFields, "on the sheets"),
+    undrawnMarksNote(result.undrawnMarks, "on the sheets"),
+  ]
+    .filter(Boolean)
+    .join(" ");
   return {
     ...(note ? { note } : {}),
     name: nUpOutputName(file.name, options.perSheet),

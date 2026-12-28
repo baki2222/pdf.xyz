@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { PDFDocument, type PDFPage } from "pdf-lib";
+import { PDFDocument, PDFHexString, PDFName, type PDFPage } from "pdf-lib";
 import { resetAnnouncer } from "@/components/a11y/live-region";
 import { BOOKLET_RUN_LABEL } from "@/lib/pdf/booklet";
 import { nUpOneFile } from "../batch/n-up-batch";
@@ -131,4 +131,31 @@ it("a file in a batch says it on its row", async () => {
   expect(
     (await nUpOneFile({ file: f, bytes: b } as never, options)).note,
   ).toBeUndefined();
+});
+
+it("a file in a batch names the answer that could not be drawn, beside the marks", async () => {
+  // Wave 14 together, 2026-12-28: the row said which marks were left off and
+  // so read as the whole list, while an answer was missing too.
+  const { file, bytes } = await pdf(lost);
+  const doc = await PDFDocument.load(bytes);
+  const answer = (name: string, text: string, y: number) => {
+    const field = doc.getForm().createTextField(name);
+    field.addToPage(doc.getPage(0), { x: 20, y, width: 200, height: 20 });
+    field.acroField.dict.set(PDFName.of("V"), PDFHexString.fromText(text));
+    for (const { dict } of field.acroField.getWidgets())
+      dict.delete(PDFName.of("AP"));
+  };
+  answer("applicant", "\u0645\u0631\u062d\u0628\u0627", 300);
+  answer("town", "Dhaka", 340);
+  const { note } = await nUpOneFile(
+    {
+      file,
+      bytes: await doc.save({ updateFieldAppearances: false }),
+    } as never,
+    { perSheet: 2, sheet: "a4" },
+  );
+  expect(note).toMatch(/3 highlights and 1 underline/);
+  expect(note).toMatch(/Not on the sheets: the value of applicant\./);
+  // Control: the answer that is on the sheets is not named.
+  expect(note).not.toMatch(/town/);
 });

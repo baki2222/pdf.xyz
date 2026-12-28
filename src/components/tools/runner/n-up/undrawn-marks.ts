@@ -20,6 +20,15 @@ const KIND: Record<string, readonly [one: string, many: string]> = {
 };
 const OTHER = ["other comment", "other comments"] as const;
 
+/** `fields` are the names of the form fields whose answer was left off. */
+export function undrawnFieldsNote(
+  fields: readonly string[],
+  where: "on the sheets" | "in the booklet",
+): string | null {
+  if (fields.length === 0) return null;
+  return `Not ${where}: the value of ${fields.join(", ")}. The file holds no drawing of it and it could not be drawn here, so keep the original to show it.`;
+}
+
 /** `marks` are the annotations' kinds as the PDF names them, one each. */
 export function undrawnMarksNote(
   marks: readonly string[],
