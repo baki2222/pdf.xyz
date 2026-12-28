@@ -293,6 +293,9 @@ export function copyFiles(): string[] {
     // The pdf.js board's page limit as the reader:'pdfjs' tool pages state it
     // (2026-11-10), beside the constant the guard enforces.
     path.join(ROOT, "src", "lib", "pdf", "pdfjs-board-limit.ts"),
+    // What Merge PDF says of a file name it could not draw as it is
+    // (2026-12-28, organize-2). Walked from its first file.
+    path.join(ROOT, "src", "lib", "pdf", "name-runs.ts"),
     // Chat with PDF's line on how a longer file's pages are chosen
     // (2026-11-16, audit #30 slice 3), drawn by the panel only when the
     // observed worker proves `chatRetrieval`; chat-retrieval-copy.test.ts
