@@ -53,6 +53,8 @@ import { withAppRouter } from "@/tests/app-router";
 import { runnerMounted } from "@/tests/runner-mounted";
 import { ToolRunProvider } from "./tool-context";
 import { ToolRunner } from "./tool-runner";
+import { FileHeader, SinglePdfRunner } from "./single-pdf-runner";
+import type { ToolHandoff } from "./use-tool-handoff";
 import { observeFor } from "@/tests/time-bound";
 
 /**
@@ -235,6 +237,92 @@ describe("an open editor is its page's drop target", SLOW, () => {
       timeout: 5000,
     });
     expect(openName(container)).not.toContain("first.pdf");
+  });
+
+  it("the file from another tool is said to be from there; the file that replaces it is not", async () => {
+    // Wave 14 together, 2026-12-28: "Change file" put plain.pdf under
+    // "Loaded your result from Organize Pages."
+    const claimed: ToolHandoff = {
+      status: "ready",
+      files: [await pdfFile("result.pdf")],
+      claimed: 1,
+      skipped: 0,
+      trail: [],
+      pending: null,
+      names: {},
+      origin: { kind: "opened", fromSlug: "pdf-viewer" },
+      accept: ["PDF"],
+      departed: null,
+      dismiss: () => {},
+    };
+    const { container } = render(
+      withAppRouter(
+        <>
+          <h1>Rotate PDF</h1>
+          <SinglePdfRunner handoff={claimed}>
+            {(pdf) => <FileHeader pdf={pdf} />}
+          </SinglePdfRunner>
+          <DropLayer />
+        </>,
+      ),
+    );
+    await waitFor(() => expect(openName(container)).toContain("result.pdf"), {
+      timeout: WAIT_MS,
+    });
+    // Control: the file that did come from there is said to.
+    expect(openName(container)).toMatch(/Loaded result\.pdf from/);
+    await waitFor(() => expect(activePageTarget()?.verb).toBe("replace"), {
+      timeout: 20_000,
+    });
+    dropOn(screen.getByRole("heading", { level: 1 }), [
+      await pdfFile("second.pdf"),
+    ]);
+    await waitFor(() => expect(openName(container)).toContain("second.pdf"), {
+      timeout: WAIT_MS,
+    });
+    expect(openName(container)).not.toMatch(/Loaded /);
+  });
+
+  it("a batch from another tool is said to be from there; the batch chosen after it is not", async () => {
+    const claimed: ToolHandoff = {
+      status: "ready",
+      files: [await pdfFile("a.pdf"), await pdfFile("b.pdf")],
+      claimed: 2,
+      skipped: 0,
+      trail: [],
+      pending: null,
+      names: {},
+      origin: { kind: "workspace" },
+      accept: ["PDF"],
+      departed: null,
+      dismiss: () => {},
+    };
+    const { container } = render(
+      withAppRouter(
+        <SinglePdfRunner
+          handoff={claimed}
+          batch={({ files, arrival, onReset }) => (
+            <button type="button" onClick={onReset}>
+              {files.map((f) => f.name).join()} {arrival?.origin.kind ?? "own"}
+            </button>
+          )}
+        >
+          {() => null}
+        </SinglePdfRunner>,
+      ),
+    );
+    fireEvent.click(
+      await screen.findByText(
+        "a.pdf,b.pdf workspace",
+        {},
+        { timeout: WAIT_MS },
+      ),
+    );
+    fireEvent.change(
+      container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      { target: { files: [await pdfFile("c.pdf"), await pdfFile("d.pdf")] } },
+    );
+    await screen.findByText("c.pdf,d.pdf own", {}, { timeout: WAIT_MS });
   });
 
   it("a second PDF with the same name, size and date gets an editor of its own", async () => {

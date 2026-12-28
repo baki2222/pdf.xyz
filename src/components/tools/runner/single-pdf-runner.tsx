@@ -208,7 +208,7 @@ export function SinglePdfRunner({
       onReset: resetMany,
       onSingle: narrowTo,
       arrival:
-        handoff.status === "ready"
+        handoff.status === "ready" && many === handoff.files
           ? { origin: handoff.origin, skipped: handoff.skipped }
           : null,
     });
@@ -224,7 +224,8 @@ export function SinglePdfRunner({
         tabIndex={pdf.file === narrowed ? -1 : undefined}
         className="flex flex-col gap-4"
       >
-        {handoff.status === "ready" && (
+        {/* Said of the file that came over, not of one chosen after it. */}
+        {handoff.status === "ready" && handoff.files.includes(pdf.file) && (
           <HandoffLoadedBadge
             origin={handoff.origin}
             count={1}
