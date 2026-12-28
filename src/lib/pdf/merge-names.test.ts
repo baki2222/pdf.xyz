@@ -1,6 +1,6 @@
 // @native-canvas
 import { afterEach, describe, expect, it } from "vitest";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, degrees } from "pdf-lib";
 import { mergePdfs } from "./engine";
 import { extractPdfText, type PdfTextReader } from "./text";
 import { resetFontCache, setFontByteSource } from "./unicode-font";
@@ -153,6 +153,46 @@ it("a name longer than its line is cut with an ellipsis, in two scripts too", as
   // Cut for room, not for want of a font.
   expect(note).toBeNull();
 });
+
+it("the note names five files and counts the rest", async () => {
+  const names = [1, 2, 3, 4, 5, 6, 7].map((n) => `File ${n} ${PARTY}`);
+  const { note } = await merge(names);
+  expect(note).toContain(`“File 5 ${PARTY}” and 2 more could`);
+  expect(note).not.toContain("File 6");
+});
+
+it.each([0, 90, 180, 270])(
+  "a name in two scripts runs along the foot of a page turned %i degrees",
+  async (turned) => {
+    const doc = await PDFDocument.create();
+    doc.addPage([595, 842]).setRotation(degrees(turned));
+    const file = await doc.save();
+    const bytes = await mergePdfs([file, file], {
+      fileNames: [`${CHINESE} ${BENGALI}`, "Report"],
+    });
+    const lib = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const task = lib.getDocument({ data: bytes.slice(), verbosity: 0 });
+    try {
+      const page = await (await task.promise).getPage(1);
+      const view = page.getViewport({ scale: 1 });
+      const { items } = await page.getTextContent();
+      // Where each piece starts, as the reader sees the page.
+      const starts = items.flatMap((item) =>
+        "str" in item && item.str.trim() !== ""
+          ? [view.convertToViewportPoint(item.transform[4], item.transform[5])]
+          : [],
+      ) as [number, number][];
+      expect(starts.length).toBeGreaterThanOrEqual(2);
+      const [first, last] = [starts[0]!, starts.at(-1)!];
+      expect(first[0]).toBeCloseTo(18, 0);
+      expect(last[0] - first[0]).toBeGreaterThan(8);
+      for (const [, y] of starts) expect(y).toBeCloseTo(first[1], 1);
+      expect(view.height - first[1]).toBeLessThan(30);
+    } finally {
+      await task.destroy();
+    }
+  },
+);
 
 describe("the dots of the contents page (organize-3)", () => {
   interface Piece {

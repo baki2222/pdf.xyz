@@ -437,6 +437,23 @@ describe("the owner password, typed under a restricted file's refusal", () => {
       }
     }, 60_000);
 
+  it("a new page order on such a file is asked about before it is left", async () => {
+    await ownerOpens("organize-pages", AES256_NO_GRANT_FIXTURE);
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate page 1" }));
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const another = screen.getByRole("button", { name: "Choose another PDF" });
+    fireEvent.click(another);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(OWNER_OPENED_NOTE["organize-pages"])).toBeTruthy();
+    ask.mockReturnValue(true);
+    fireEvent.click(another);
+    await waitFor(() =>
+      expect(
+        screen.queryByText(OWNER_OPENED_NOTE["organize-pages"]),
+      ).toBeNull(),
+    );
+  }, 60_000);
+
   for (const slug of ["split-pdf", "remove-pages"] as const)
     it(`${slug}: a file opened with its password can be changed for another`, async () => {
       // organize-6, 2026-12-28. The page has no replace target here, so the

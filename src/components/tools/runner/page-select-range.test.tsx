@@ -173,6 +173,12 @@ describe.each(["extract", "delete"] as const)("%s", (mode) => {
     expect(ticked()).toEqual([1, 2]);
     type(box, "");
     expect(ticked()).toEqual([7, 8]);
+    // A tile clicked on a typed range makes it the visitor's own.
+    type(box, "1-2");
+    fireEvent.click(tile(3));
+    type(box, "9");
+    type(box, "");
+    expect(ticked()).toEqual([1, 2, 3]);
   });
 
   it("text that is no range leaves none of its own ticks for the next tile to keep", async () => {
