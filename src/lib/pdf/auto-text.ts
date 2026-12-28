@@ -19,11 +19,11 @@ import type { PdfLibModule } from "./pdf-lib";
 /** The largest size automatic text takes in a box of several lines. */
 export const MULTILINE_AUTO_SIZE = 12;
 /** The smallest size automatic text takes, as in pdf-lib. */
-const MIN_SIZE = 4;
+export const MIN_SIZE = 4;
 /** pdf-lib's line height: the face's height and a fifth. */
-const LEADING = 1.2;
+export const LEADING = 1.2;
 /** How much of a comb cell's height its letters may fill. */
-const COMB_FILL = 0.8;
+export const COMB_FILL = 0.8;
 /** Room left over by the estimate below for kerning it does not see. */
 const SLACK = 0.995;
 
@@ -115,27 +115,46 @@ function roomIn(lib: AutoTextLib, widget: Widget, padding: number) {
   };
 }
 
-/**
- * The largest whole size from 12 down to 4 at which `text` fits the box: its
- * lines, broken at spaces as pdf-lib breaks them, no wider and no taller than
- * the room, with the tails of the last line inside it.
- */
+/** The largest automatic size for `text` in a box of several lines. */
 function multilineSize(
   lib: AutoTextLib,
   text: string,
   font: PDFFont,
   room: { width: number; height: number },
 ): number {
+  const full = font.heightAtSize(1);
+  return multilineAutoSize(
+    lib.lineSplit(lib.cleanText(text)),
+    {
+      width: (piece) => font.widthOfTextAtSize(piece, 1),
+      full,
+      tail: full - font.heightAtSize(1, { descender: false }),
+    },
+    room,
+  );
+}
+
+/**
+ * The largest whole size from 12 down to 4 at which `lines` fit the box:
+ * broken at spaces as pdf-lib breaks them, no wider and no taller than the
+ * room, with the tails of the last line inside it. `face` is measured at one
+ * point. The editor sizes the control over a field with it as well
+ * (`editor/field-look.ts`), so that it shows what will be written.
+ */
+export function multilineAutoSize(
+  lines: readonly string[],
+  face: { width: (piece: string) => number; full: number; tail: number },
+  room: { width: number; height: number },
+): number {
   // Every width at one point: an advance grows in step with the size, so the
   // text is measured once, however many sizes are tried.
-  const paragraphs = lib.lineSplit(lib.cleanText(text)).map((line) =>
+  const paragraphs = lines.map((line) =>
     (line.match(/\s+|\S+/g) ?? []).map((piece) => ({
       gap: /^\s/.test(piece),
-      width: font.widthOfTextAtSize(piece, 1),
+      width: face.width(piece),
     })),
   );
-  const full = font.heightAtSize(1);
-  const tail = full - font.heightAtSize(1, { descender: false });
+  const { full, tail } = face;
   const fits = (size: number): boolean => {
     const width = (room.width / size) * SLACK;
     let lines = 0;

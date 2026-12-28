@@ -167,6 +167,8 @@ import {
   TEXT_MARKUP_TOOLS,
   touchOf,
 } from "./mark-tools";
+import { FormFillLayer, type PlacedWidget } from "./form-fill-layer";
+import { focusPagesOf, leaveToPages } from "./page-focus";
 import { textEditNote } from "./text-edit-note";
 import { HitArea, ObjectShape } from "./object-svg";
 import { PageCanvas } from "./page-canvas";
@@ -677,8 +679,7 @@ export function WysiwygEditor({
    * the pages would get. The tool button kept it, and Enter was for the button.
    */
   const focusPages = useCallback(() => {
-    if (!viewport.current?.contains(document.activeElement))
-      viewport.current?.focus({ preventScroll: true });
+    focusPagesOf(viewport.current);
   }, []);
   const pageEls = useRef(new Map<number, HTMLDivElement>());
   const drag = useRef<Drag | null>(null);
@@ -2395,6 +2396,7 @@ export function WysiwygEditor({
             return dispatch({ type: "preview", objects: null });
           commitAdd(obj, `${describeObject(obj).split(" on ")[0]} added`);
           afterPlacing(d.tool, obj.id).forEach(dispatch);
+          focusPages();
           return;
         }
         case "ink": {
@@ -2454,6 +2456,7 @@ export function WysiwygEditor({
     pointIn,
     scale,
     onPagePointerDown,
+    focusPages,
   ]);
 
   /* ------------------------------ keyboard ------------------------------ */
@@ -2813,6 +2816,7 @@ export function WysiwygEditor({
             key: `${field.name}#${k}`,
             field,
             option: w.option,
+            look: w.look,
             rect: {
               x: Math.min(a.x, b.x),
               y: Math.min(a.y, b.y),
@@ -3914,6 +3918,7 @@ function PageSheet({
           widgets={widgets}
           fills={fills}
           scale={scale}
+          widthOf={kit?.faceWidth}
           onFill={onFill}
           locked={fillLocked}
         />
@@ -3971,167 +3976,6 @@ function PageSheet({
           onDone={onEndEdit}
         />
       )}
-    </div>
-  );
-}
-
-/** One of the file's own form widgets, placed on a displayed page. */
-interface PlacedWidget {
-  key: string;
-  field: FileField;
-  /** A radio button's option. */
-  option?: string;
-  rect: Rect;
-}
-
-/**
- * The file's own form fields, filled in place: a real control over each
- * widget, at its box. What is typed is written into the field itself when
- * the file is applied (`editor/fields.ts`), with the field's appearance
- * redrawn; fields this editor cannot fill (signatures, buttons, read-only
- * ones) are outlined and left alone.
- */
-function FormFillLayer({
-  widgets,
-  fills,
-  scale,
-  onFill,
-  locked = false,
-}: {
-  widgets: PlacedWidget[];
-  fills: Readonly<Record<string, FieldFill>>;
-  scale: number;
-  onFill: (name: string, value: FieldFill | null) => void;
-  /** The file's author does not allow filling: outlined, not editable. */
-  locked?: boolean;
-}) {
-  const group = useId();
-  return (
-    <div
-      className="pointer-events-none absolute inset-0"
-      data-form-fill-layer=""
-    >
-      {widgets.map((w) => {
-        const { field, rect } = w;
-        const style = {
-          left: rect.x * scale,
-          top: rect.y * scale,
-          width: Math.max(rect.width * scale, 8),
-          height: Math.max(rect.height * scale, 8),
-          fontSize: Math.max(8, Math.min(rect.height * 0.7, 12) * scale),
-        };
-        const value = fills[field.name] ?? field.value;
-        const set = (next: FieldFill) =>
-          onFill(field.name, next === field.value ? null : next);
-        // The field's look, apart from where it sits: a checkbox sits in its
-        // label rather than on the page, so it takes this without `absolute`.
-        const fieldSkin =
-          "pointer-events-auto border border-info/40 bg-info/10 outline-accent focus:outline-2";
-        const common = {
-          "data-file-field": field.name,
-          "aria-label": field.name,
-          onPointerDown: (e: ReactPointerEvent) => e.stopPropagation(),
-          className: `${fieldSkin} absolute`,
-          // Ink on the page's white paper, in either colour scheme.
-          style: { ...style, color: "#111827", accentColor: "#1d4ed8" },
-        };
-        const fillable = !locked && fillableFileField(field);
-        if (!fillable) {
-          return (
-            <span
-              key={w.key}
-              data-file-field={field.name}
-              title={
-                locked
-                  ? `${field.name}: the PDF's author doesn't allow filling`
-                  : field.readOnly
-                    ? `${field.name}: read-only`
-                    : `${field.name}: can't be filled here`
-              }
-              className="border-line-strong pointer-events-none absolute border border-dashed"
-              style={style}
-            />
-          );
-        }
-        if (field.type === "checkbox") {
-          const { style: boxStyle, className: _placed, ...rest } = common;
-          return (
-            <label
-              key={w.key}
-              className="pointer-events-auto absolute flex items-center justify-center"
-              style={boxStyle}
-              onPointerDown={rest.onPointerDown}
-            >
-              <input
-                type="checkbox"
-                checked={value === true}
-                onChange={(e) => set(e.target.checked)}
-                {...rest}
-                // Inside its absolutely placed label the box is relative, and
-                // never `absolute` too (cn does not merge; the conflict was
-                // first drawn by a jsdom test on 2026-11-08).
-                className={cn(fieldSkin, "relative m-0 size-full")}
-                style={{
-                  color: boxStyle.color,
-                  accentColor: boxStyle.accentColor,
-                }}
-              />
-              <span className="sr-only">{field.name}</span>
-            </label>
-          );
-        }
-        if (field.type === "radio") {
-          return (
-            <input
-              key={w.key}
-              type="radio"
-              name={`${group}-${field.name}`}
-              value={w.option ?? ""}
-              checked={value === w.option}
-              onChange={() => set(w.option ?? "")}
-              {...common}
-              aria-label={`${field.name}: ${w.option ?? ""}`}
-              className={cn(common.className, "m-0")}
-            />
-          );
-        }
-        if (field.type === "dropdown" || field.type === "optionlist") {
-          return (
-            <select
-              key={w.key}
-              value={typeof value === "string" ? value : ""}
-              onChange={(e) => set(e.target.value)}
-              {...common}
-              className={cn(common.className, "rounded-none px-0.5 py-0")}
-            >
-              <option value="">—</option>
-              {field.options.map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-            </select>
-          );
-        }
-        return field.multiline ? (
-          <textarea
-            key={w.key}
-            value={typeof value === "string" ? value : ""}
-            onChange={(e) => set(e.target.value)}
-            {...common}
-            className={cn(common.className, "resize-none p-0.5")}
-          />
-        ) : (
-          <input
-            key={w.key}
-            type="text"
-            value={typeof value === "string" ? value : ""}
-            onChange={(e) => set(e.target.value)}
-            {...common}
-            className={cn(common.className, "px-0.5")}
-          />
-        );
-      })}
     </div>
   );
 }
@@ -4223,7 +4067,7 @@ function RunEditor({
         onKeyDown={(e) => {
           if (e.key === "Escape" || e.key === "Enter") {
             e.preventDefault();
-            onDone();
+            leaveToPages(e.currentTarget, onDone);
           }
         }}
         // See-through: the old words are covered already (`LinesUnder`), and the
@@ -4288,13 +4132,7 @@ function TextEditor({
           (e.key === "Enter" && (e.ctrlKey || e.metaKey))
         ) {
           e.preventDefault();
-          // Back to the pages, whose keys come next; losing the focus is what
-          // finishes the text. Else the focus went with the box.
-          const view = e.currentTarget.closest<HTMLElement>(
-            "[data-editor-viewport]",
-          );
-          if (view) view.focus({ preventScroll: true });
-          else onDone();
+          leaveToPages(e.currentTarget, onDone);
         }
       }}
       className="outline-accent absolute resize-none overflow-hidden border-0 bg-transparent p-0 outline-2 outline-offset-2 outline-dashed"

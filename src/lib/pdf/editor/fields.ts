@@ -4,6 +4,7 @@ import type { PdfLibModule } from "../pdf-lib";
 import { drawFieldIn, fitAutomatically } from "../auto-text";
 import { PdfEngineError } from "../engine";
 import { assertFormFieldTextDrawable } from "../unicode-font";
+import { isUnseen, readLook, type FieldLook } from "./field-look";
 import {
   rectAnchor,
   viewerRectToContent,
@@ -52,6 +53,8 @@ export interface FileFieldWidget {
   rect: { x0: number; y0: number; x1: number; y1: number };
   /** A radio button: the option it stands for. */
   option?: string;
+  /** How the file has its letters drawn, for the control over it. */
+  look: FieldLook;
 }
 
 /** One of the file's own fields, as the editor shows it. */
@@ -60,6 +63,10 @@ export interface FileField {
   type: FileFieldType;
   readOnly: boolean;
   multiline: boolean;
+  /** The most letters it takes, when it has a limit. */
+  maxLength?: number;
+  /** One letter to a box: `maxLength` boxes. */
+  comb?: boolean;
   options: string[];
   /** Its value as read: text, the chosen option, or ticked. */
   value: FieldFill;
@@ -114,10 +121,14 @@ export function readFileFields(
     let value: FieldFill = "";
     let options: string[] = [];
     let multiline = false;
+    let maxLength: number | undefined;
+    let comb = false;
     if (field instanceof lib.PDFTextField) {
       type = "text";
       value = safe(() => field.getText() ?? "", "");
       multiline = safe(() => field.isMultiline(), false);
+      maxLength = safe(() => field.getMaxLength(), undefined);
+      comb = !!maxLength && safe(() => field.isCombed(), false);
     } else if (field instanceof lib.PDFCheckBox) {
       type = "checkbox";
       value = safe(() => field.isChecked(), false);
@@ -149,7 +160,8 @@ export function readFileFields(
     const list = safe(() => field.acroField.getWidgets(), []);
     list.forEach((widget, i) => {
       const r = safe(() => widget.getRectangle(), null);
-      if (!r) return;
+      // An answer typed over a place that no reader shows would never be seen.
+      if (!r || isUnseen(lib, widget)) return;
       const ref = doc.context.getObjectRef(widget.dict);
       const p = widget.P();
       const source =
@@ -165,6 +177,7 @@ export function readFileFields(
         ...(type === "radio" && options[i] !== undefined
           ? { option: options[i] }
           : {}),
+        look: safe(() => readLook(lib, field, widget), { size: 0, border: 0 }),
       });
     });
     out.push({
@@ -172,6 +185,7 @@ export function readFileFields(
       type,
       readOnly: safe(() => field.isReadOnly(), false),
       multiline,
+      ...(maxLength ? { maxLength, comb } : {}),
       options,
       value,
       widgets,
