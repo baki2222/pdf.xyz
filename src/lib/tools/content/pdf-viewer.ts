@@ -8,6 +8,7 @@ import {
   VIEWER_PRINT_DPI,
   VIEWER_PRINT_MAX_PAGES,
   VIEWER_PRINT_MAX_SIDE,
+  printPlan,
 } from "@/lib/pdf/viewer-geometry";
 import { VIEWER_LINK_SCHEMES } from "@/lib/pdf/viewer-links";
 import { VIEWER_LABELS, VIEWER_ZOOM_RANGE } from "@/lib/pdf/viewer-copy";
@@ -33,6 +34,13 @@ import { VIEWER_LABELS, VIEWER_ZOOM_RANGE } from "@/lib/pdf/viewer-copy";
  */
 const ceilingMb = Math.round(RUNNER_FILE_CEILINGS.view / (1024 * 1024));
 const L = VIEWER_LABELS;
+const A4 = { width: 595.28, height: 841.89 };
+/** How many pages of plain paper one print holds, to the nearest five. */
+const PRINT_HOLDS =
+  Math.round(
+    printPlan(Array.from({ length: VIEWER_PRINT_MAX_PAGES }, () => A4)).pages
+      .length / 5,
+  ) * 5;
 /** The largest side, in inches, that prints at the full resolution. */
 const printSideInches = (VIEWER_PRINT_MAX_SIDE / VIEWER_PRINT_DPI).toFixed(1);
 const schemes = VIEWER_LINK_SCHEMES.map((s) => s.replace(":", "")).join(", ");
@@ -104,7 +112,7 @@ const content: ToolContent = {
     },
     {
       q: "How does printing work?",
-      a: `${L.print} draws each page as an image at ${VIEWER_PRINT_DPI} dpi (a page wider or taller than ${printSideInches} inches at a lower resolution, so its image stays within ${VIEWER_PRINT_MAX_SIDE.toLocaleString("en-US")} pixels a side) and opens your browser's print dialog on them, so text prints a little less crisp than from a desktop PDF reader. One print sends at most ${VIEWER_PRINT_MAX_PAGES} pages, and fewer when the pages are large; the viewer says before printing when a document is longer than that. Print always uses the pages as the file shows them, not a view-only turn.`,
+      a: `${L.print} draws each page as an image at ${VIEWER_PRINT_DPI} dpi (a page wider or taller than ${printSideInches} inches at a lower resolution, so its image stays within ${VIEWER_PRINT_MAX_SIDE.toLocaleString("en-US")} pixels a side) and opens your browser's print dialog on them, so text prints a little less crisp than from a desktop PDF reader. One print holds about ${PRINT_HOLDS} A4 or US Letter pages, fewer when the pages are larger and at most ${VIEWER_PRINT_MAX_PAGES} pages when they are small. A longer document is printed in parts: ${L.printFrom} starts at the page you are reading, you can type another, and the viewer says which pages the print will send. Print always uses the pages as the file shows them, not a view-only turn.`,
     },
     {
       q: "Are links in the PDF safe to click?",

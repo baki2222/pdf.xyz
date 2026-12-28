@@ -198,8 +198,22 @@ describe("PDF Viewer copy states the numbers it enforces", () => {
     const letter = { width: 612, height: 792 };
     const byPixels = printPlan(Array.from({ length: 80 }, () => letter));
     const note = viewerPrintNote(byPixels, 80)!;
+    // INVERTED 2026-12-28: it said "Printing pages 1 to 47 of 80" from the
+    // moment the file opened, with nothing printing, and sent the reader to
+    // another program for the rest.
     expect(note).toContain(
-      `Printing pages 1 to ${byPixels.pages.length} of 80`,
+      `Print sends pages 1 to ${byPixels.pages.length} of 80.`,
+    );
+    expect(note).toContain(
+      `The next part starts at page ${byPixels.pages.length + 1}.`,
+    );
+    expect(note).not.toMatch(/\bPrinting pages\b|\bPDF reader\b/);
+    const last = Array.from({ length: 80 }, () => letter);
+    expect(viewerPrintNote(printPlan(last, 60), 80)).toBe(
+      "Print sends pages 61 to 80 of 80.",
+    );
+    expect(viewerPrintNote(printPlan(last, 79), 80)).toBe(
+      "Print sends page 80 of 80.",
     );
     expect(note).toContain(`${VIEWER_PRINT_MAX_PIXELS / 1_000_000} megapixels`);
     const a5 = { width: 420, height: 595 };
@@ -210,6 +224,21 @@ describe("PDF Viewer copy states the numbers it enforces", () => {
     // A short document prints whole, and nothing is said.
     expect(viewerPrintNote(printPlan([letter, letter]), 2)).toBeNull();
   });
+});
+
+it("the printing answer says how many A4 pages one print holds, and how to print the rest", () => {
+  const answer = content.faqs.find((f) => /printing/.test(f.q))!.a;
+  const said = Number(/about (\d+) A4 or US Letter pages/.exec(answer)![1]);
+  // A4 as our tools write it, as Chrome does, and Letter.
+  for (const size of [
+    { width: 595.28, height: 841.89 },
+    { width: 595.92, height: 842.88 },
+    { width: 612, height: 792 },
+  ]) {
+    const fits = printPlan(Array.from({ length: 80 }, () => size)).pages.length;
+    expect(Math.abs(fits - said)).toBeLessThanOrEqual(2);
+  }
+  expect(answer).toContain(VIEWER_LABELS.printFrom);
 });
 
 describe("the Do more row the copy promises", () => {

@@ -539,6 +539,89 @@ describe("PDF Viewer: what it says", () => {
     expect(printButton.getAttribute("title")).toBe(VIEWER_LABELS.print);
   });
 
+  // Until 2026-12-28 Print sent pages 1 to 47 of a long Letter file whatever
+  // page was being read, and nothing could send the others.
+  describe("Print in a file longer than one print", () => {
+    const LONG = 60;
+    async function longFile(pages = LONG) {
+      const sent: number[] = [];
+      vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
+        (done) => done(new Blob(["x"])),
+      );
+      Object.assign(URL, {
+        createObjectURL: () => "blob:page",
+        revokeObjectURL: () => {},
+      });
+      HTMLImageElement.prototype.decode = async () => {};
+      window.print = () => {};
+      const region = await mount(
+        fakeDoc({
+          numPages: pages,
+          renderForPrint: async (index) => {
+            sent.push(index + 1);
+            return document.createElement("canvas");
+          },
+        }),
+      );
+      const print = async () => {
+        sent.length = 0;
+        await act(async () => {
+          fireEvent.click(
+            screen.getByRole("button", { name: VIEWER_LABELS.print }),
+          );
+        });
+        await act(async () => window.dispatchEvent(new Event("afterprint")));
+        return [sent[0], sent.at(-1), sent.length];
+      };
+      return { region, print };
+    }
+    const from = () =>
+      screen.getByRole("textbox", { name: VIEWER_LABELS.printFrom });
+    const goTo = async (page: string) => {
+      fireEvent.focus(pageField());
+      fireEvent.change(pageField(), { target: { value: page } });
+      fireEvent.keyDown(pageField(), { key: "Enter" });
+      await waitFor(() => expect(pageField()).toHaveProperty("value", page));
+    };
+    const note = (region: HTMLElement) =>
+      region.querySelector("[data-viewer-print-note]")?.textContent;
+
+    it("starts at the page being read, and says which pages it sends", async () => {
+      const { region, print } = await longFile();
+      expect(from()).toHaveProperty("value", "1");
+      expect(await print()).toEqual([1, 47, 47]);
+      await goTo("40");
+      expect(from()).toHaveProperty("value", "40");
+      expect(note(region)).toContain("Print sends pages 40 to 60 of 60.");
+      expect(await print()).toEqual([40, 60, 21]);
+    });
+
+    it("a typed page is where it starts, and stays; an empty field follows the reader again", async () => {
+      const { region, print } = await longFile();
+      fireEvent.change(from(), { target: { value: "48" } });
+      expect(note(region)).toContain("Print sends pages 48 to 60 of 60.");
+      expect(await print()).toEqual([48, 60, 13]);
+      await goTo("5");
+      expect(from()).toHaveProperty("value", "48");
+      fireEvent.change(from(), { target: { value: "" } });
+      fireEvent.blur(from());
+      expect(from()).toHaveProperty("value", "5");
+      // A page past the end is the last one.
+      fireEvent.change(from(), { target: { value: "999" } });
+      expect(await print()).toEqual([60, 60, 1]);
+    });
+
+    it("CONTROL: a file one print holds is sent whole from any page, with no field", async () => {
+      const { region, print } = await longFile(47);
+      await goTo("40");
+      expect(
+        screen.queryByRole("textbox", { name: VIEWER_LABELS.printFrom }),
+      ).toBeNull();
+      expect(note(region)).toBeUndefined();
+      expect(await print()).toEqual([1, 47, 47]);
+    });
+  });
+
   it("an open that is refused shows the refusal, not an empty viewer", async () => {
     const tool = getToolBySlug("pdf-viewer")!;
     const refused = Promise.reject(new Error("This file could not be opened."));

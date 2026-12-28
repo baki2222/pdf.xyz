@@ -596,9 +596,22 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
   // ── Print ───────────────────────────────────────────────────────────
   // Planned only from sizes that are read (`readyPrintPlan`): until then
   // Print waits, and says why.
-  const plan = useMemo(
+  const wholePlan = useMemo(
     () => (sizes ? readyPrintPlan(sizes, sizesRead, total) : null),
     [sizes, sizesRead, total],
+  );
+  // A file longer than one print goes in parts, from the page being read
+  // until the reader types another (2026-12-28; it always began at page 1).
+  const [printFrom, setPrintFrom] = useState<string | null>(null);
+  const inParts = wholePlan !== null && wholePlan.stoppedBy !== null;
+  const typedFrom = Number.parseInt(printFrom ?? "", 10) || current + 1;
+  const firstPrinted = inParts ? Math.min(typedFrom, total) - 1 : 0;
+  const plan = useMemo(
+    () =>
+      sizes && firstPrinted > 0
+        ? readyPrintPlan(sizes, sizesRead, total, firstPrinted)
+        : wholePlan,
+    [sizes, sizesRead, total, firstPrinted, wholePlan],
   );
   const [printing, setPrinting] = useState<{ done: number } | null>(null);
   const [printError, setPrintError] = useState<string | null>(null);
@@ -1033,7 +1046,7 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
 
       {(turn !== 0 ||
         doc.imageTooLarge ||
-        printNote ||
+        inParts ||
         printing ||
         printError) && (
         <div className="border-line flex flex-col gap-1 border-b px-3 py-2 text-xs">
@@ -1065,10 +1078,31 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
               {plan?.pages.length ?? 0}…
             </p>
           ) : (
-            printNote && (
-              <p data-viewer-print-note="" className="text-muted">
-                {printNote}
-              </p>
+            inParts && (
+              <div className="text-muted flex flex-wrap items-center gap-x-3 gap-y-1">
+                <label className="flex items-center gap-1.5">
+                  {VIEWER_LABELS.printFrom}
+                  <input
+                    inputMode="numeric"
+                    className="border-line bg-canvas text-fg rounded-ctl h-11 w-14 border px-2 text-center text-sm sm:h-8"
+                    value={printFrom ?? String(current + 1)}
+                    onChange={(e) =>
+                      setPrintFrom(e.target.value.replace(/\D/g, ""))
+                    }
+                    // Left empty, it follows the page being read again.
+                    onBlur={() =>
+                      setPrintFrom((typed) =>
+                        typed && Number(typed) > 0
+                          ? String(Math.min(Number(typed), total))
+                          : null,
+                      )
+                    }
+                  />
+                </label>
+                <p data-viewer-print-note="" className="min-w-0 flex-1">
+                  {printNote ?? VIEWER_PRINT_WAITING}
+                </p>
+              </div>
             )
           )}
           {printError && (

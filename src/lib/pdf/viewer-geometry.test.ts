@@ -250,6 +250,43 @@ describe("printPlan: the pages one print sends, and why it stops", () => {
   });
 });
 
+// Until 2026-12-28 a print always began at page 1, so the pages after the
+// first part of a long file could not be printed here at all.
+describe("a print that begins at a later page", () => {
+  const long = Array.from({ length: 200 }, () => LETTER);
+
+  it("holds as many pages as the first one, from the page asked for", () => {
+    const first = printPlan(long);
+    const later = printPlan(long, 100);
+    expect(later.pages.map((p) => p.index)).toEqual(
+      first.pages.map((p) => p.index + 100),
+    );
+    expect(later.stoppedBy).toBe("pixels");
+  });
+
+  it("parts one after the other send every page once", () => {
+    const sent: number[] = [];
+    while (sent.length < long.length)
+      sent.push(...printPlan(long, sent.length).pages.map((p) => p.index));
+    expect(sent).toEqual(long.map((_, i) => i));
+  });
+
+  it("the last part ends at the last page, and says it stopped for nothing", () => {
+    const plan = printPlan(long, 190);
+    expect(plan.pages.map((p) => p.index)).toEqual([
+      190, 191, 192, 193, 194, 195, 196, 197, 198, 199,
+    ]);
+    expect(plan.stoppedBy).toBeNull();
+  });
+
+  it("waits for the sizes of ITS pages, not of the first ones", () => {
+    expect(readyPrintPlan(long, 101, 200, 100)).toBeNull();
+    expect(readyPrintPlan(long, 51, 200, 100)).toBeNull();
+    expect(readyPrintPlan(long, 151, 200, 100)).toEqual(printPlan(long, 100));
+    expect(readyPrintPlan(long, 200, 200, 190)).toEqual(printPlan(long, 190));
+  });
+});
+
 describe("readyPrintPlan: no plan over placeholder sizes", () => {
   // History (review, 2026-11-10): Print planned from `sizes` as soon as it
   // was set — page 1's size repeated for every page, refined 50 pages at a
