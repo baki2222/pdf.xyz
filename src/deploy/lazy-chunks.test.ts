@@ -1556,8 +1556,12 @@ describe("Compare PDF's page view is a chunk of its own", () => {
  * RAISED 2026-12-23, 13.4 -> 13.6. By then the chunk had grown to 13,663 B
  * (13.34 KB); its Try again after a part of pdf.js that did not load, and
  * render.ts refusing such a page, took it to 13,837 B (13.51 KB).
+ * RAISED 2026-12-28, 13.6 -> 13.7. The live chunk was 13,923 B, 3 B under
+ * the bound. render.ts writing a picture's DPI into it, a load of
+ * gray-output.ts and no more, took it to 13,946 B (13.62 KB) as CI builds it;
+ * the same commit built on Windows gave 13,925 B and passed.
  */
-const COMPARE_OVERLAY_FETCH_GZ_KB = 13.6;
+const COMPARE_OVERLAY_FETCH_GZ_KB = 13.7;
 
 describe("Compare PDF's Overlay is a chunk of its own", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));
