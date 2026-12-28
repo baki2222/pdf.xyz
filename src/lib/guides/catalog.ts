@@ -2607,7 +2607,7 @@ export const guides: Guide[] = [
         id: "the-page",
         heading: "What the PDF looks like",
         body: [
-          `${MARKDOWN_PAGE_FACT} There is no page-size or margin setting.`,
+          `${MARKDOWN_PAGE_FACT} The margins and fonts cannot be changed.`,
           `Sources can be up to ${MAX_SOURCE_MB} MB. For plain notes without any Markdown, Text to PDF paginates the text as it is; to go the other way, PDF to Markdown turns a PDF's selectable text back into Markdown.`,
         ],
       },
@@ -2625,7 +2625,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I choose the page size?",
-        answer: `No. ${MARKDOWN_PAGE_FACT}`,
+        answer: `Yes. ${MARKDOWN_PAGE_FACT}`,
       },
       {
         question: "Does Markdown to PDF work offline?",
@@ -2633,7 +2633,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-11-17",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-redact-a-pdf",

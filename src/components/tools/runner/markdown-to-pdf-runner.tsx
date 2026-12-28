@@ -33,6 +33,12 @@ import {
 } from "./handoff-notice";
 import { useToolHandoff } from "./use-tool-handoff";
 import { ResultNotes, TextSourceNotes } from "./text-source-notes";
+import {
+  TEXT_PAGE_SIZES,
+  type TextPageSizeId,
+} from "@/lib/pdf/text-page-options";
+import { regionalChoice, useRegionalPaper } from "../use-regional-paper";
+import { PageSizeChips } from "./text-page-setup";
 import { decodeTextFile, describeDecoding } from "@/lib/text/decode-text-file";
 
 /** One owner for the in-browser source cap: the check and the copy both derive. */
@@ -133,6 +139,10 @@ function MarkdownToPdfEditor({
   onClearError: () => void;
 }) {
   const { busy, error, result, run, reset } = useAsyncRun<Made>();
+  // The browser region's paper until a chip is pressed, as Text to PDF has it.
+  const regional = useRegionalPaper();
+  const [chosen, setChosen] = useState<TextPageSizeId | null>(null);
+  const pageSize = chosen ?? regionalChoice(TEXT_PAGE_SIZES, regional);
   const characterCount = source.text.length;
   const byteCount = new TextEncoder().encode(source.text).byteLength;
   const filename = markdownPdfOutputName(source.name);
@@ -142,6 +152,7 @@ function MarkdownToPdfEditor({
       const notes: string[] = [];
       const bytes = await markdownToPdf(source.text, {
         title: source.name.replace(/\.[^/.]+$/, ""),
+        pageSize,
         onNote: (note) => notes.push(note),
       });
       return { bytes, notes };
@@ -221,6 +232,8 @@ function MarkdownToPdfEditor({
           />
         </div>
       </RunnerSection>
+
+      <PageSizeChips value={pageSize} onChange={setChosen} disabled={busy} />
 
       {loadError && <ErrorNote message={loadError} />}
       {error && <ErrorNote message={error} />}

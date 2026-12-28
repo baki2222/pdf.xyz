@@ -4,6 +4,11 @@ import { outputName } from "./files";
 import { PdfEngineError } from "./engine";
 import { embedDrawingFont } from "./unicode-font";
 import { TEXT_PAGE_MARGIN_PT, US_LETTER_PT } from "./page-geometry";
+import {
+  TEXT_PAGE_SIZES,
+  type TextPageSize,
+  type TextPageSizeId,
+} from "./text-page-options";
 import { MARKDOWN_BLOCK_KINDS } from "./markdown-blocks";
 import { loadRunFaces } from "./load-run-faces";
 import { drawTextIn, wrapTextLine, type TextFont } from "./text-wrap";
@@ -24,9 +29,8 @@ export { MARKDOWN_BLOCK_KINDS };
 
 const PRODUCER = "pdf.xyz";
 // The page geometry the tool page states — one value, see ./page-geometry.
-/** US Letter, points. Exported so tests bind their page-edge check to it. */
+/** US Letter's width, points: the page when no size is asked for. */
 export const PAGE_WIDTH = US_LETTER_PT.width;
-const PAGE_HEIGHT = US_LETTER_PT.height;
 /** Exported so tests bind their page-edge check to it. */
 export const MARGIN = TEXT_PAGE_MARGIN_PT;
 const BODY_SIZE = 11;
@@ -104,6 +108,11 @@ void blockKindsAgree;
 
 export interface MarkdownToPdfOptions {
   title?: string;
+  /**
+   * The paper, one of `TEXT_PAGE_SIZES`. US Letter when none is named: what
+   * every document was until 2026-12-28.
+   */
+  pageSize?: TextPageSizeId;
   /** Told what the PDF could not show as typed, for the result to say. */
   onNote?: (sentence: string) => void;
 }
@@ -119,6 +128,8 @@ interface PdfFonts {
 interface Cursor {
   doc: PDFDocument;
   page: PDFPage;
+  /** The paper every page of this document is, in points. */
+  paper: TextPageSize["size"];
   y: number;
   fonts: PdfFonts;
   /** pdf-lib's color factory, threaded so the sync draw helpers stay sync. */
@@ -2006,8 +2017,8 @@ function drawnStrings(blocks: MarkdownBlock[], title: string): string[] {
 }
 
 function newPage(cursor: Cursor): void {
-  cursor.page = cursor.doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-  cursor.y = PAGE_HEIGHT - MARGIN;
+  cursor.page = cursor.doc.addPage([cursor.paper.width, cursor.paper.height]);
+  cursor.y = cursor.paper.height - MARGIN;
 }
 
 function ensureSpace(cursor: Cursor, height: number): void {
@@ -2253,7 +2264,8 @@ function drawTable(
 }
 
 function drawBlock(cursor: Cursor, block: MarkdownBlock): void {
-  const maxWidth = PAGE_WIDTH - MARGIN * 2;
+  const right = cursor.paper.width - MARGIN;
+  const maxWidth = right - MARGIN;
   switch (block.kind) {
     case "heading": {
       const size = HEADING_SIZES[block.depth];
@@ -2329,17 +2341,12 @@ function drawBlock(cursor: Cursor, block: MarkdownBlock): void {
         cursor,
         block,
         font,
-        PAGE_WIDTH - MARGIN - x - hang,
+        right - x - hang,
         BODY_SIZE,
       );
       const lines = styled
         ? []
-        : wrapBlockText(
-            block.text,
-            font,
-            PAGE_WIDTH - MARGIN - x - hang,
-            BODY_SIZE,
-          );
+        : wrapBlockText(block.text, font, right - x - hang, BODY_SIZE);
       ensureSpace(cursor, BODY_LINE_HEIGHT);
       if (block.continued) {
         // A later paragraph of the item: a little air, then its text column.
@@ -2467,7 +2474,7 @@ function drawBlock(cursor: Cursor, block: MarkdownBlock): void {
       const y = cursor.y - 2;
       cursor.page.drawLine({
         start: { x: MARGIN, y },
-        end: { x: PAGE_WIDTH - MARGIN, y },
+        end: { x: right, y },
         thickness: 0.8,
         color: cursor.rgb(0.78, 0.8, 0.85),
       });
@@ -2482,8 +2489,12 @@ function drawBlock(cursor: Cursor, block: MarkdownBlock): void {
 }
 
 /** The running header, shortened to fit the text column if it has to be. */
-function fitTitle(title: string, font: TextFont, size: number): string {
-  const maxWidth = PAGE_WIDTH - MARGIN * 2;
+function fitTitle(
+  title: string,
+  font: TextFont,
+  size: number,
+  maxWidth: number,
+): string {
   if (font.widthOfTextAtSize(title, size) <= maxWidth) return title;
   const chars = Array.from(title);
   let lo = 0;
@@ -2591,22 +2602,30 @@ export async function markdownToPdf(
   doc.setTitle(title);
   doc.setCreator(PRODUCER);
   doc.setProducer(PRODUCER);
+  const paper = TEXT_PAGE_SIZES.find(
+    (size) => size.id === (options.pageSize ?? "letter"),
+  )!.size;
   const cursor: Cursor = {
     doc,
-    page: doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]),
-    y: PAGE_HEIGHT - MARGIN,
+    page: doc.addPage([paper.width, paper.height]),
+    paper,
+    y: paper.height - MARGIN,
     fonts,
     rgb,
     lib,
   };
 
-  drawTextIn(cursor.page, fitTitle(title, fonts.bold, 9), {
-    x: MARGIN,
-    y: PAGE_HEIGHT - 34,
-    size: 9,
-    font: fonts.bold,
-    color: cursor.rgb(0.35, 0.38, 0.45),
-  });
+  drawTextIn(
+    cursor.page,
+    fitTitle(title, fonts.bold, 9, paper.width - MARGIN * 2),
+    {
+      x: MARGIN,
+      y: paper.height - 34,
+      size: 9,
+      font: fonts.bold,
+      color: cursor.rgb(0.35, 0.38, 0.45),
+    },
+  );
   // The small header is bold by this tool's choice: nobody asked for it.
   regular.clear();
   cursor.y -= 10;
@@ -2622,7 +2641,7 @@ export async function markdownToPdf(
     const label = `${index + 1} / ${pages.length}`;
     // Right-aligned to the margin, so "10 / 12" does not run into it.
     drawTextIn(page, label, {
-      x: PAGE_WIDTH - MARGIN - fonts.mono.widthOfTextAtSize(label, 8),
+      x: paper.width - MARGIN - fonts.mono.widthOfTextAtSize(label, 8),
       y: 28,
       size: 8,
       font: fonts.mono,

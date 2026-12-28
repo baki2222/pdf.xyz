@@ -153,7 +153,7 @@ const content: ToolContent = {
     "Turn a .md file or pasted Markdown into a clean PDF with headings, lists, quotes, code, tables and web links — typeset in your browser, never uploaded.",
 
   intro: [
-    "Paste Markdown into the editor or drop in a .md, .markdown or .mdown file, and pdf.xyz typesets it as a US Letter PDF with real, selectable text. For Western European text, # headings are bold and step down in size from level 1 to level 6; list items are indented, nested ones further; > quotes are italic with an accent bar running down their left side; and fenced code is set in a monospaced face, under its language tag when it has one. The foot of each page shows its number and the total page count, and the file name without its extension appears small at the top of page one and becomes the PDF's document title.",
+    "Paste Markdown into the editor or drop in a .md, .markdown or .mdown file, and pdf.xyz typesets it as a PDF on A4, US Letter or US Legal pages with real, selectable text. For Western European text, # headings are bold and step down in size from level 1 to level 6; list items are indented, nested ones further; > quotes are italic with an accent bar running down their left side; and fenced code is set in a monospaced face, under its language tag when it has one. The foot of each page shows its number and the total page count, and the file name without its extension appears small at the top of page one and becomes the PDF's document title.",
     `The whole conversion runs in your browser tab, so there is no upload: the Markdown never leaves your device. Sources can be up to ${MAX_SOURCE_MB} MB, counted in UTF-8 bytes, which means Chinese, Japanese or Korean text reaches the cap in fewer characters than English.`,
     "This is a clean document renderer, not a GitHub-style web page engine. For Western European text, in paragraphs, list items, quotes and table cells, bold text is set in the bold face, italics in the oblique face, text that is both bold and italic in the bold oblique face, and backtick code in the monospaced face on a light grey wash; headings keep their one bold face. Emphasis adds to the text around it: inside a quote, which is italic, italics are set upright and bold text in the bold oblique face, and italics in a table's bold header row are set in the bold oblique face too. A link prints as its label followed by the address in parentheses. A web or email address (http, https or mailto) is printed in blue and underlined and opens when the label or address is clicked, in a paragraph, list item, quote, heading or table cell. A relative link such as docs/setup.md prints in the text colour and does not open. Images are not embedded; the alt text and URL, or the URL alone when there is no alt text, stand in their place. Tables are drawn as ruled grids, a --- rule becomes a thin line, and YAML front matter at the top is kept visible as a code block.",
   ],
@@ -185,6 +185,10 @@ const content: ToolContent = {
     {
       title: "Check the size",
       body: `The figure on the Markdown content heading row reads “chars” followed by the size; the ${MAX_SOURCE_MB} MB limit is measured in bytes, not characters, and a file over it is turned away as it loads.`,
+    },
+    {
+      title: "Pick the paper",
+      body: "Page size starts on A4, or on US Letter if your browser's language is set for a country that uses it. Press another size to change it.",
     },
     {
       title: "Click Create PDF",
@@ -219,7 +223,7 @@ const content: ToolContent = {
     },
     {
       q: "Can I change the page size, fonts or margins?",
-      a: "No. Every document uses US Letter pages with fixed margins and type styles, and there is no title field. The title and the small header on page one come from the loaded file's name, so rename the file before loading it to change them; text pasted before any file was loaded is titled “document”.",
+      a: "The page size, yes: press A4, US Letter or US Legal under Page size before you click Create PDF. It starts on the paper of your browser's region. The margins and type styles are fixed, and there is no title field. The title and the small header on page one come from the loaded file's name, so rename the file before loading it to change them; text pasted before any file was loaded is titled “document”.",
     },
   ],
 

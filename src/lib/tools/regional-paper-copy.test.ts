@@ -34,7 +34,9 @@ import {
   pageUseCases,
   stepText,
 } from "./page-copy";
+import { TEXT_PAGE_SIZES } from "@/lib/pdf/text-page-options";
 import {
+  MARKDOWN_PAGE_FACT,
   TEXT_PAGE_FACT,
   TEXT_PAGE_SETUP_SENTENCE,
   toolFacts,
@@ -56,6 +58,9 @@ const SHIPPED_TEXT = [
   "Notes exported from a phone app, a Notepad file or a text-only journal become numbered US Letter pages, each headed with the note's file name.",
   "You get a paginated PDF on US Letter (8.5 × 11 in) pages.",
   "US Letter (8.5 × 11 in) portrait pages with 0.75 in margins and a page number (1 / N) at the foot of each page.",
+  // Markdown to PDF, which got its page size on 2026-12-28.
+  "Paste Markdown into the editor or drop in a .md, .markdown or .mdown file, and pdf.xyz typesets it as a US Letter PDF with real, selectable text.",
+  "Every document uses US Letter pages with fixed margins and type styles, and there is no title field.",
 ];
 const SHIPPED_HTML = [
   "Leave Page size on As the page sets it and a CSS @page rule in your file still decides the paper, US Letter when there is none; choose a size, a screen width or One long page and your choice decides it instead.",
@@ -80,6 +85,8 @@ const BANS: Record<"text" | "html", Record<string, (s: string) => boolean>> = {
     "Letter-size, as the whole page": (s) => /\bLetter-size\b/i.test(s),
     "no page-size setting": (s) =>
       /\bno (?:page-size\b|settings? for page size\b)/i.test(s),
+    "typeset as a Letter PDF": (s) =>
+      /\bas an? (?:US )?Letter PDF\b/i.test(s) && !/\bA4\b/.test(s),
     "every PDF is Letter": (s) => /\bevery PDF is (?:US )?Letter\b/i.test(s),
     "Letter pages or document, A4 unnamed": (s) =>
       /\bUS Letter(?:\s*\([^)]*\))?\s+(?:portrait\s+)?(?:document|pages?)\b/.test(
@@ -140,6 +147,9 @@ function servedGuide(guide: Guide): string[] {
 }
 
 const TEXT_TOOLS = tools.filter((t) => getRunnerKind(t.slug) === "text-to-pdf");
+const MARKDOWN_TOOLS = tools.filter(
+  (t) => getRunnerKind(t.slug) === "markdown-to-pdf",
+);
 const LAYOUT_OPENING = htmlLayoutAnswer("file").slice(0, 40);
 const HTML_TOOLS = tools.filter((t) =>
   servedTool(t).some((s) => s.includes(LAYOUT_OPENING)),
@@ -170,15 +180,18 @@ describe("regional paper copy: what the pages serve now", () => {
     expect(HTML_TOOLS.map((t) => t.slug).sort()).toEqual(
       expect.arrayContaining(["html-to-pdf", "webpage-to-pdf"]),
     );
+    expect(MARKDOWN_TOOLS.map((t) => t.slug)).toEqual(["markdown-to-pdf"]);
+    expect(leadsWith(MARKDOWN_TOOLS).length).toBeGreaterThan(0);
     expect(leadsWith(TEXT_TOOLS).length).toBeGreaterThan(0);
     expect(leadsWith(HTML_TOOLS).length).toBeGreaterThan(0);
   });
 
   for (const [kind, set] of [
     ["text", TEXT_TOOLS],
+    ["text", MARKDOWN_TOOLS],
     ["html", HTML_TOOLS],
   ] as const) {
-    it(`${kind}: no served sentence makes a banned claim`, () => {
+    it(`${kind}, ${set[0]!.slug}: no served sentence makes a banned claim`, () => {
       const texts = [
         ...set.flatMap(servedTool),
         ...leadsWith(set).flatMap(servedGuide),
@@ -199,6 +212,18 @@ describe("regional paper copy: what the pages serve now", () => {
     }
     for (const guide of leadsWith(TEXT_TOOLS))
       expect(servedGuide(guide).join("\n")).toContain(TEXT_PAGE_SETUP_SENTENCE);
+  });
+
+  it("markdown: the page and its guide state the sizes and where they start", () => {
+    for (const tool of MARKDOWN_TOOLS)
+      expect(servedTool(tool).join("\n")).toContain(MARKDOWN_PAGE_FACT);
+    for (const guide of leadsWith(MARKDOWN_TOOLS))
+      expect(servedGuide(guide).join("\n")).toContain(MARKDOWN_PAGE_FACT);
+    for (const { label } of TEXT_PAGE_SIZES)
+      expect(MARKDOWN_PAGE_FACT).toContain(label);
+    expect(MARKDOWN_PAGE_FACT).toMatch(
+      /starting on A4\b[^.]*or US Letter\b.*if your browser/,
+    );
   });
 
   it("html: both pages and their guides state where Page size starts", () => {
