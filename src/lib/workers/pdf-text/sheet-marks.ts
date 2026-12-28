@@ -92,9 +92,10 @@ export function markedText(words: readonly SheetWord[]): string {
     isTurned ||= found.parts.length > 1;
     const number = markedNumber(found.parts, before);
     const next = words[i + 1]?.text;
-    // What is no word from the right would be drawn on from the marked number.
+    // What is no word from the right would be drawn on from the marked number,
+    // and the grid can put more after the last word.
     const isAlone =
-      !number.startsWith(LEFT_MARK) || !next || readsFromRight(next);
+      !number.startsWith(LEFT_MARK) || (!!next && readsFromRight(next));
     if (!isAlone) afterArabic = false;
     return (
       text.slice(0, found.from) +

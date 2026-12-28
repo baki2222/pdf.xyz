@@ -42,7 +42,7 @@ describe("which program draws a number as Unicode has it", () => {
 
 describe("an amount with a sign by itself in a cell", () => {
   it("is read as it is drawn when its sign is in front", () => {
-    for (const amount of ["-120.00", "-$120.00", "-Rs120.00", "+Rs.5"])
+    for (const amount of ["-120.00", "-$120.00", "-Rs120.00", "+Rs.50"])
       expect(signedAlone(amount), amount).toBe("asDrawn");
     expect(signedAlone("120.00-")).toBe("signFirst");
     // CONTROL: no word is an amount.

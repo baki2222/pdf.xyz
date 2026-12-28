@@ -49,7 +49,7 @@ describe("markedText", () => {
 
   it("has marks round a number that stays from the left after Arabic", () => {
     expect(marked("تاريخ", ["2027-01-15", "2027-01-15"])).toBe(
-      ">تاريخ {L}2027-01-15{L}",
+      ">تاريخ {L}2027-01-15{L}{R}",
     );
     // CONTROL: a slash keeps it so by itself, and so does Hebrew.
     expect(marked("تاريخ", ["15/01/2027", "15/01/2027"])).toBe(
