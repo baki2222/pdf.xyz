@@ -245,6 +245,11 @@ describe("markdown-to-pdf: the page describes what the renderer draws", () => {
     "Colour emoji such as ✅, ⭐ or 😀 are pictures, not letters, and no emoji font is bundled, so a document containing one is refused rather than converted with gaps.",
     "The same refusal applies to a script pdf.xyz has no font for, right-to-left scripts it would otherwise draw backwards, and text mixing two scripts no single bundled font covers, such as Chinese with Bengali.",
     "A translation into Arabic or Thai is refused here, because this tool cannot draw those scripts.",
+    // Until 2026-12-28 one such character took bold, italic and code out of
+    // their faces everywhere. The first stood in RETIRED until then, for its
+    // clause on links.
+    `One character outside that set anywhere in the text or the file name, even a Polish ${Z_DOT} or an arrow such as ${RIGHT_ARROW}, moves the body text to a single regular-weight Noto face: headings then differ by size only, quotes are upright, and inline bold and italics print in that same face, though links still open when clicked.`,
+    "Code stays in a monospaced face as long as that face can draw every character in the document; one character it cannot draw, such as Greek or Bengali, sets the code in the Noto face too.",
     "It also refuses a translation.md carrying any page notice, because the ⚠️ in each notice counts as emoji there; delete that sign first.",
   ];
   const BANNED: RegExp[] = [
@@ -282,6 +287,8 @@ describe("markdown-to-pdf: the page describes what the renderer draws", () => {
     /\btable cells? keeps? (?:their|its) one face\b/i,
     // Bold and italic said to be styled with no Western European scope.
     /^(?!.*\bWestern European\b).*\bbold, italic\b[^.;]*\bstyled\b/i,
+    // One character said to change the face of the whole document.
+    /\bone character\b[^.;]*\b(?:moves|sets) the\b/i,
     // A character or a script said to stop the conversion.
     /\bstops? (?:it|the conversion)\b|\brefus(?:al|es|ed)\b/i,
   ];
@@ -303,7 +310,6 @@ describe("markdown-to-pdf: the page describes what the renderer draws", () => {
     ban: /^(?!.*\btable cells?\b).*\blinks?\b.*\bopens? when\b.*\bclicked\b/i,
     nowTrue: [
       "For Western European text, bold, italic and code are styled; links print with their URL and open when clicked, and images print as their alt text and URL.",
-      `One character outside that set anywhere in the text or the file name, even a Polish ${Z_DOT} or an arrow such as ${RIGHT_ARROW}, moves the body text to a single regular-weight Noto face: headings then differ by size only, quotes are upright, and inline bold and italics print in that same face, though links still open when clicked.`,
     ],
   };
 
@@ -555,6 +561,7 @@ describe("markdown-to-pdf: the page describes what the renderer draws", () => {
     it("the alphabets answer names the monospace face's set, and its examples keep code monospaced", async () => {
       const text = answer(/Which alphabets/);
       expect(text.length).toBeGreaterThan(100);
+      expect(text).toMatch(/a note on the result names the words that lost/);
       for (const claim of MONOSPACE_CLAIMS)
         expect(text, `does not name ${claim.label}`).toContain(claim.label);
       for (const example of ["ż", "→"]) {
@@ -566,7 +573,9 @@ describe("markdown-to-pdf: the page describes what the renderer draws", () => {
       }
     }, 60_000);
 
-    it("every script the alphabets answer says moves code to the Noto face does", async () => {
+    // INVERTED 2026-12-28: a script the monospace face lacks moved code to a
+    // Noto face, and this asked for that. Code keeps a monospaced face now.
+    it("code stays monospaced beside a script the monospace face lacks, as the answer says", async () => {
       const SAMPLES: Record<string, string> = {
         Greek: "Απόρρητο έγγραφο",
         "✓": "Done ✓",
@@ -575,18 +584,19 @@ describe("markdown-to-pdf: the page describes what the renderer draws", () => {
         Japanese: "ひらがなカタカナ",
         Korean: "기밀 문서",
       };
-      const sentence =
-        sentences([answer(/Which alphabets/)]).find((s) =>
-          /\bNoto face too\b/.test(s),
-        ) ?? "";
-      const named = Object.keys(SAMPLES).filter((k) => sentence.includes(k));
-      // Health: the page names its examples, and this reads them.
-      expect(named.length).toBeGreaterThanOrEqual(4);
-      for (const name of named) {
-        expect(
-          await monoDrawsCode(`# Head\n\n${SAMPLES[name]}${CODE}`),
-          `${name} kept code in the monospace face`,
-        ).toBe(false);
+      expect(answer(/Which alphabets/)).toContain(
+        "Code stays monospaced: in one bundled face where that face can draw every character in the document",
+      );
+      for (const [name, sample] of Object.entries(SAMPLES)) {
+        const markdown = `# Head\n\n${sample}${CODE}`;
+        // Not in the bundled face, which lacks the sample...
+        expect(await monoDrawsCode(markdown), name).toBe(false);
+        // ...but in the built-in one.
+        const content = await contentStreams(await markdownToPdf(markdown));
+        const code = Buffer.from("code()").toString("hex").toUpperCase();
+        expect(content, name).toMatch(
+          new RegExp(`/Courier-\\d+ [^/]*<${code}> Tj`),
+        );
       }
     }, 120_000);
 

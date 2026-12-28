@@ -487,8 +487,8 @@ const MARKDOWN_BLOCK_PHRASE: Record<MarkdownBlockKind, string> = {
  * clicked" said with no scope: a link in a table cell still only prints
  * (markdown-runs.test.ts reads no annotation for it), so the sentence says
  * "outside table cells". Until the review of 2026-11-17 the faces sentence had
- * no scope either; one character outside Western European text sets the whole
- * PDF in one Noto face (the page's own FAQ says so), so it is scoped too.
+ * no scope either; a word with a letter outside the Western European set has
+ * no bold or italic here (the page's own FAQ says so), so it is scoped too.
  * stale-page-claims.test.ts bans the unscoped shape and reads the faces from
  * the PDF on both sides of the line.
  */

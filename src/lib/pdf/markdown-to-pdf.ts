@@ -2509,25 +2509,51 @@ const FACES = [
  * A font for each of {@link FACES}: the built-in ones, or, for a document
  * with a character they lack, fonts that leave a box for what no face draws
  * (2026-12-28; until then one emoji stopped the whole conversion).
+ * `drawnAll` is for after the last line: only then is it known which bold and
+ * italic words had to be drawn in a regular face.
  */
 async function documentFonts(
   doc: PDFDocument,
   drawn: readonly string[],
   onNote: MarkdownToPdfOptions["onNote"],
-): Promise<TextFont[]> {
+): Promise<{
+  faces: TextFont[];
+  regular: Set<string>;
+  drawnAll: () => void;
+}> {
   if (allWinAnsi(drawn))
-    return Promise.all(FACES.map((face) => embedDrawingFont(doc, [], face)));
-  const { embedRunFonts, undrawnNote } = await loadRunFaces();
+    return {
+      faces: await Promise.all(
+        FACES.map((face) => embedDrawingFont(doc, [], face)),
+      ),
+      regular: new Set(),
+      drawnAll: () => {},
+    };
+  const { embedRunFonts, regularNote, undrawnNote } = await loadRunFaces();
   const undrawn = new Map<string, number>();
-  const fonts = await embedRunFonts(
+  const regular = new Set<string>();
+  const faces = await embedRunFonts(
     doc,
     // The same texts in each: the first counts them.
-    FACES.map((face, i) => ({ face, texts: drawn, count: i === 0 })),
+    FACES.map((face, i) => ({
+      face,
+      texts: drawn,
+      count: i === 0,
+      byWord: true,
+    })),
     undrawn,
+    regular,
   );
   const note = undrawnNote(undrawn);
   if (note) onNote?.(note);
-  return fonts;
+  return {
+    faces,
+    regular,
+    drawnAll: () => {
+      const lost = regularNote(regular);
+      if (lost) onNote?.(lost);
+    },
+  };
 }
 
 export async function markdownToPdf(
@@ -2549,11 +2575,12 @@ export async function markdownToPdf(
   // blocks is the difference between a right answer and a right answer to the
   // wrong question.
   const drawn = drawnStrings(blocks, title);
-  const [body, bold, mono, italic, boldItalic] = await documentFonts(
+  const { faces, regular, drawnAll } = await documentFonts(
     doc,
     drawn,
     options.onNote,
   );
+  const [body, bold, mono, italic, boldItalic] = faces;
   const fonts: PdfFonts = {
     body: body!,
     bold: bold!,
@@ -2580,6 +2607,8 @@ export async function markdownToPdf(
     font: fonts.bold,
     color: cursor.rgb(0.35, 0.38, 0.45),
   });
+  // The small header is bold by this tool's choice: nobody asked for it.
+  regular.clear();
   cursor.y -= 10;
   blocks.forEach((block, index) => {
     // Items stack tight; the list as a whole gets the gap a paragraph has.
@@ -2600,5 +2629,6 @@ export async function markdownToPdf(
       color: cursor.rgb(0.45, 0.48, 0.55),
     });
   });
+  drawnAll();
   return doc.save();
 }

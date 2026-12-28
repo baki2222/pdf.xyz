@@ -266,6 +266,8 @@ function runFont(
   standard: PDFFont,
   fonts: ReadonlyMap<string, PDFFont>,
   rgb: (typeof import("pdf-lib"))["rgb"],
+  /** Told each word drawn, with whether a pack drew letters of it. */
+  onWord?: (word: string) => void,
 ): RunFont {
   const fontOf = (face: FontPack | null) =>
     face ? fonts.get(face.id)! : standard;
@@ -294,6 +296,16 @@ function runFont(
       return;
     }
     let x = options.x ?? 0;
+    if (onWord)
+      for (const word of text.split(/\s+/))
+        if (
+          splitter
+            .split(word)
+            .some(
+              (run) => run.face && LETTER.test(run.text) && run.face !== "box",
+            )
+        )
+          onWord(word);
     for (const run of splitter.split(text)) {
       if (run.face === "box") {
         page.drawRectangle({
@@ -320,16 +332,39 @@ export interface AskedFace {
   texts: readonly string[];
   /** Off where another entry's texts already count these characters. */
   count?: boolean;
+  /**
+   * Choose word by word and keep the built-in face for what it draws, so one
+   * arrow does not cost a document its bold (2026-12-28). A regular face
+   * still sets the whole text in one pack once the text has letters it lacks:
+   * a Polish paragraph in two typefaces reads badly, and loses nothing in
+   * one. Code does the same where the pack is monospaced too.
+   */
+  byWord?: boolean;
+}
+
+/** Whether `pack` should set every text of `face`, built-in letters too. */
+function setsWhole(
+  face: StandardFace,
+  foreign: readonly string[],
+  pack: FontPack,
+) {
+  if (face === "mono") return pack.role === "monospace";
+  return (
+    !/bold|oblique|italic/.test(face) && foreign.some((ch) => LETTER.test(ch))
+  );
 }
 
 /**
  * A font per asked-for face, each able to draw all of its texts. `undrawn`
- * is added to: what a box stands for, and how many there are.
+ * is added to: what a box stands for, and how many there are. `regular` is
+ * added to as the fonts draw: each word asked for in bold or italic that has
+ * letters only a regular pack has.
  */
 export async function embedRunFonts(
   doc: PDFDocument,
   asked: readonly AskedFace[],
   undrawn: Undrawn,
+  regular?: Set<string>,
 ): Promise<RunFont[]> {
   const coverage = await fontStep(
     loadCoverage,
@@ -337,7 +372,7 @@ export async function embedRunFonts(
   );
   const { rgb } = await loadPdfLib();
   const out: RunFont[] = [];
-  for (const { face, texts, count = true } of asked) {
+  for (const { face, texts, count = true, byWord } of asked) {
     // Characters a face has in its table and no shape for once it is asked.
     const blocked = new Set<string>();
     const distinct = [...new Set(texts.join(""))];
@@ -362,12 +397,14 @@ export async function embedRunFonts(
       const shaped = distinct.filter(
         (ch) => drawable(ch) && !/[\p{Cf}\s]/u.test(ch),
       );
-      const whole =
+      const one =
         foreign.length === 0
           ? null
           : (candidatePacks(coverage, shaped.join(""), face).find((pack) =>
               shaped.every((ch) => draws(pack, ch)),
             ) ?? null);
+      const whole =
+        one && byWord && !setsWhole(face, foreign, one) ? null : one;
       const packs = whole ? [whole] : packsToFetch(foreign, face, draws);
       const splitter = new Splitter(packs, whole, draws, drawable);
       const boxes: string[] = [];
@@ -398,7 +435,16 @@ export async function embedRunFonts(
       const standard = whole
         ? fonts.get(whole.id)!
         : await embedDrawingFont(doc, [], face);
-      out.push(runFont(splitter, standard, fonts, rgb));
+      const styled = /bold|oblique|italic/.test(face);
+      out.push(
+        runFont(
+          splitter,
+          standard,
+          fonts,
+          rgb,
+          regular && styled ? (word) => regular.add(bare(word)) : undefined,
+        ),
+      );
       break;
     }
   }
@@ -419,6 +465,24 @@ async function block(
   if (blocked.size > before) return;
   // Each letter alone has a shape and together they do not: leave them all.
   for (const ch of new Set(texts.join(""))) blocked.add(`${pack.id}:${ch}`);
+}
+
+/** A word without the punctuation round it, short enough to name. */
+function bare(word: string): string {
+  const chars = [
+    ...word.replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, ""),
+  ];
+  return chars.length > 24 ? `${chars.slice(0, 24).join("")}…` : chars.join("");
+}
+
+/** The sentence naming the words {@link embedRunFonts} drew in regular. */
+export function regularNote(words: ReadonlySet<string>): string | null {
+  if (words.size === 0) return null;
+  const more = words.size - NAMED;
+  const list = `${[...words].slice(0, NAMED).join(", ")}${more > 0 ? ` and ${more.toLocaleString("en-US")} more` : ""}`;
+  return words.size === 1
+    ? `1 word prints without its bold or italic, because our fonts have only regular letters for it: ${list}.`
+    : `${words.size.toLocaleString("en-US")} different words print without their bold or italic, because our fonts have only regular letters for them: ${list}.`;
 }
 
 /** At most this many characters are named; the rest are counted. */

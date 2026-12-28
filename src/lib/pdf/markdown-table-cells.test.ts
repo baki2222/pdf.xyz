@@ -462,8 +462,11 @@ describe("the runs a table keeps say exactly what its cells say", () => {
   });
 });
 
-describe("one character outside Western European text keeps today's single face", () => {
-  it("bold italic collapses into the one Noto face with the rest, and the cell's link still opens", async () => {
+// INVERTED 2026-12-28: until then one Polish letter set the whole table in one
+// Noto face, bold italic with the rest, and this test asked for no built-in
+// face at all.
+describe("one character outside Western European text leaves the other words their faces", () => {
+  it("bold italic stays beside a Noto face, and the cell's link still opens", async () => {
     const restore = useNodeFontSource();
     try {
       const z = String.fromCodePoint(0x017c);
@@ -480,7 +483,8 @@ describe("one character outside Western European text keeps today's single face"
         if (subtype === "/Type1") type1.push(base);
         if (subtype === "/Type0") type0.push(base.replace(/^\/|-\d+$/g, ""));
       }
-      expect(type1).toEqual([]);
+      expect(type1).toContain("/Helvetica-BoldOblique");
+      expect(type1).toContain("/Helvetica-Bold");
       expect(type0.sort()).toEqual(["GeistMono-Regular", "NotoSans-Regular"]);
       const annots = doc.getPages()[0]!.node.lookup(PDFName.of("Annots"));
       expect(annots instanceof PDFArray && annots.size()).toBe(1);

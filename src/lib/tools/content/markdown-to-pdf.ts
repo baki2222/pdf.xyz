@@ -62,7 +62,9 @@ import { formatBytes } from "@/lib/utils";
  * SUPERSEDED 2026-12-28, history kept: emoji, Arabic and Chinese beside
  * Bengali no longer stop the conversion. What no face draws leaves an empty
  * box the result names, and two scripts are drawn in two faces
- * (`run-faces.test.ts`).
+ * (`run-faces.test.ts`). And "ż", "→" and Cyrillic no longer move bold,
+ * italic or code out of their faces: the face is chosen word by word
+ * (`markdown-run-faces.test.ts`).
  *
  * Re-checked by an adversarial pass (2026-09-27, same harness):
  *  - "→" and "✓" route to Noto Sans JP, "ż" and Cyrillic to Noto Sans; each
@@ -197,7 +199,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Is my Markdown uploaded to a server?",
-      a: `No. Parsing, layout and PDF writing all happen in your browser. Besides the tool's own code, the only other thing it may fetch is font data from pdf.xyz's own server, when your text or file name goes beyond the Western European set: a Noto face for the text, from ${FONT_SIZE_RANGE}, plus the ${MONO_PACK_SIZE} monospace face for code when that face can draw every character, and another face only if the first cannot shape every character. Those requests name a font and carry none of your document.`,
+      a: `No. Parsing, layout and PDF writing all happen in your browser. Besides the tool's own code, the only other thing it may fetch is font data from pdf.xyz's own server, when your text or file name goes beyond the Western European set: a Noto face for the text, from ${FONT_SIZE_RANGE}, the ${MONO_PACK_SIZE} monospace face for code and for signs such as →, and another face only where those cannot draw every character. Those requests name a font and carry none of your document.`,
     },
     {
       q: "Does it support tables, images and GitHub-flavored Markdown?",
@@ -209,7 +211,7 @@ const content: ToolContent = {
     },
     {
       q: "Which alphabets can it draw?",
-      a: `The bundled fonts cover ${SCRIPTS}. Western European text uses the PDF's built-in fonts, with bold, oblique and monospaced faces. One character outside that set anywhere in the text or the file name, even a Polish ż or an arrow such as →, moves the body text to a single regular-weight Noto face: headings then differ by size only, quotes are upright, and inline bold and italics print in that same face, though links still open when clicked. Code stays in a monospaced face as long as that face can draw every character in the document, which it does for ${MONO_DRAWS}; one character it cannot draw, such as Greek, ✓, Bengali, Chinese, Japanese or Korean, sets the code in the Noto face too.`,
+      a: `The bundled fonts cover ${SCRIPTS}. Words in Western European letters use the PDF's built-in fonts, with bold, oblique and monospaced faces, and they keep those faces in a document that has other letters too. A word with a letter outside that set, even a Polish ż, prints in a regular-weight Noto face, because no bundled font has bold or italic letters for it: a heading in such letters differs by size only, a quote in them is upright, and a note on the result names the words that lost their bold or italic. Where one Noto face has all the letters of such a document, its plain text is set in that face throughout. A sign such as → does not change the words around it, and links still open when clicked. Code stays monospaced: in one bundled face where that face can draw every character in the document, which it does for ${MONO_DRAWS}, and otherwise in the PDF's built-in monospaced face, with a character that face lacks set in a Noto face.`,
     },
     {
       q: "Is the text searchable, and can a long line overflow?",

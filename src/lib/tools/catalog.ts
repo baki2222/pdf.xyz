@@ -474,9 +474,9 @@ export const tools: Tool[] = [
       // joined MARKDOWN_BLOCK_KINDS (L09), and bold, italics, backtick code
       // and clickable links joined with markdown-runs.ts (audit
       // markdown-to-pdf#6). Not promised, because not always drawn: bold or
-      // italics at all — a document with one character outside Western
-      // European text is set in one Noto face with no bold or oblique
-      // (unicode-font.ts `embedDrawingFont`; no font pack has a bold weight).
+      // italics at all: a word with a letter outside the Western European
+      // set prints in a Noto face with no bold or oblique (no font pack has a
+      // bold weight), and the result names it (run-faces.ts).
       // WAS "Web links open when clicked, except in tables." until backlog
       // #24 drew table cells through the styled-run path, links included.
       // stale-page-claims.test.ts runs the parser for each claim here.
