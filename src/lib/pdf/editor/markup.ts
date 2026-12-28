@@ -1,3 +1,4 @@
+import { isWinAnsiEncodable } from "../winansi";
 import type { Rect } from "./model";
 import type { TextRun } from "./runs";
 
@@ -154,9 +155,42 @@ function nearestRun(list: readonly TextRun[], p: { x: number; y: number }) {
 /** Width of `text` at `size` points in one font (`text.ts`'s `Measure`). */
 export type GlyphMetric = (text: string, size: number) => number;
 
+const SPACE = /\s/;
+const MARK = /\p{M}/u;
+/** Letters as wide as they are high. */
+const WIDE =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uff60]/u;
+
 /**
- * Where each character boundary of a run sits, points from its left edge
- * (`n + 1` offsets, the last the run's width).
+ * `str` with a letter the standard faces have in place of each one they do
+ * not, one entry for each UTF-16 unit of `str` (some are empty). Their
+ * `widthOfTextAtSize` THROWS on a letter outside WinAnsi, and until 2026-12-28
+ * a press on Russian, Polish or Chinese text marked nothing because of it. The
+ * same letter without its accent where there is one, no width for a mark on a
+ * letter, an em for a letter of East Asia, and an average of its case for any
+ * other.
+ */
+function standIns(str: string): string[] {
+  const out: string[] = [];
+  for (const ch of str) {
+    let as = ch;
+    if (!isWinAnsiEncodable(ch.codePointAt(0)!)) {
+      const plain = [...ch.normalize("NFD")][0]!;
+      if (MARK.test(ch)) as = "";
+      else if (SPACE.test(ch)) as = " ";
+      else if (isWinAnsiEncodable(plain.codePointAt(0)!)) as = plain;
+      else if (WIDE.test(ch)) as = "\u2014";
+      else as = ch !== ch.toLowerCase() ? "N" : "n";
+    }
+    out.push(as);
+    if (ch.length > 1) out.push("");
+  }
+  return out;
+}
+
+/**
+ * How far along a run each character boundary is, points from where the run
+ * begins (`n + 1` offsets, the last the run's width).
  *
  * pdf.js gives a run's whole advance, not each glyph's. The letters' share
  * of it comes from real font metrics: of the `metrics` offered (the
@@ -174,10 +208,12 @@ export function runOffsets(
   const w = run.rect.width;
   const equal = () => Array.from({ length: n + 1 }, (_, i) => (w * i) / n);
   if (n === 0) return [0];
+  const as = standIns(run.str);
+  const upTo = (i: number) => as.slice(0, i).join("");
   let best: GlyphMetric | null = null;
   let bestErr = Infinity;
   for (const m of metrics) {
-    const total = m(run.str, run.size);
+    const total = m(upTo(n), run.size);
     if (!(total > 0)) continue;
     const err = Math.abs(Math.log(total / w));
     if (err < bestErr) {
@@ -186,32 +222,128 @@ export function runOffsets(
     }
   }
   if (!best || !(w > 0)) return equal();
-  const total = best(run.str, run.size);
+  const total = best(upTo(n), run.size);
   const out = [0];
-  for (let i = 1; i < n; i++)
-    out.push((w * best(run.str.slice(0, i), run.size)) / total);
+  for (let i = 1; i < n; i++) out.push((w * best(upTo(i), run.size)) / total);
   out.push(w);
   return out;
 }
 
-/** The character boundary nearest `x` in a run, given its offsets. */
-function charAt(run: TextRun, offsets: readonly number[], x: number): number {
-  const dx = x - run.rect.x;
-  let best = 0;
-  for (let i = 1; i < offsets.length; i++) {
-    if (Math.abs(offsets[i]! - dx) < Math.abs(offsets[best]! - dx)) best = i;
+const FROM_RIGHT =
+  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
+const LETTER = /\p{L}/u;
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+/** Scripts that put no space between two words. */
+const UNSPACED =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+/**
+ * The characters of a run from the left of the page to the right, and which of
+ * them are read from the right. pdf.js gives words in the order they are read,
+ * so the first word of a Hebrew or Arabic line is at its right end; the numbers
+ * and Latin words in it still go to the right.
+ */
+function fromTheLeft(str: string): { order: number[]; turned: boolean[] } {
+  const n = str.length;
+  const order = Array.from({ length: n }, (_, i) => i);
+  const right = order.map((i) => FROM_RIGHT.test(str[i]!));
+  if (!right.includes(true)) return { order, turned: right };
+  const letters = order.filter((i) => LETTER.test(str[i]!)).length;
+  const base =
+    order.filter((i) => right[i] && LETTER.test(str[i]!)).length * 2 > letters;
+  // A sign goes with the letters on both sides of it when they agree, and with
+  // the line when they do not.
+  const way = order.map((i) =>
+    LETTER_OR_DIGIT.test(str[i]!) ? right[i]! : null,
+  );
+  const turned = way.map((w, i) => {
+    if (w !== null) return w;
+    let [a, b] = [i, i];
+    while (a >= 0 && way[a] === null) a -= 1;
+    while (b < n && way[b] === null) b += 1;
+    return a >= 0 && b < n && way[a] === way[b] ? way[a]! : base;
+  });
+  if (base) order.reverse();
+  // Each stretch that goes the other way is turned in its place.
+  for (let i = 0; i < n;) {
+    let j = i + 1;
+    while (j < n && turned[order[j]!] === turned[order[i]!]) j += 1;
+    if (turned[order[i]!] !== base)
+      order.splice(i, j - i, ...order.slice(i, j).reverse());
+    i = j;
   }
-  return best;
+  return { order, turned };
 }
 
-const SPACE = /\s/;
-function wordStart(str: string, i: number): number {
-  while (i > 0 && !SPACE.test(str[i - 1]!)) i -= 1;
-  return i;
+/** A run with the place of each of its characters on the page. */
+interface LaidRun {
+  run: TextRun;
+  order: number[];
+  turned: boolean[];
+  left: number[];
+  right: number[];
+  /** Where each word begins, in a script that has no spaces; else null. */
+  cuts: number[] | null;
 }
-function wordEnd(str: string, i: number): number {
-  while (i < str.length && !SPACE.test(str[i]!)) i += 1;
-  return i;
+
+function layRun(run: TextRun, metrics: readonly GlyphMetric[]): LaidRun {
+  const offsets = runOffsets(run, metrics);
+  const { order, turned } = fromTheLeft(run.str);
+  const left: number[] = [];
+  const right: number[] = [];
+  let x = run.rect.x;
+  for (const i of order) {
+    left[i] = x;
+    x += offsets[i + 1]! - offsets[i]!;
+    right[i] = x;
+  }
+  const cuts =
+    UNSPACED.test(run.str) && typeof Intl.Segmenter === "function"
+      ? Array.from(
+          new Intl.Segmenter(undefined, { granularity: "word" }).segment(
+            run.str,
+          ),
+          (s) => s.index,
+        )
+      : null;
+  return { run, order, turned, left, right, cuts };
+}
+
+/** The word at `x` in a run: its first character and the one after its last. */
+function wordAt(
+  { run: { str }, order, turned, left, right, cuts }: LaidRun,
+  x: number,
+): { at: number; from: number; to: number } {
+  const seen = order.filter((i) => right[i]! > left[i]!);
+  const under = seen.find((i) => x < right[i]!) ?? seen.at(-1) ?? 0;
+  if (cuts) {
+    const from = cuts.filter((c) => c <= under).at(-1) ?? 0;
+    return { at: under, from, to: cuts.find((c) => c > under) ?? str.length };
+  }
+  // The nearer edge of that character: where it begins, or where it ends.
+  const atLeft = x - left[under]! <= right[under]! - x;
+  const at = atLeft === turned[under] ? under + 1 : under;
+  let [from, to] = [at, at];
+  while (from > 0 && !SPACE.test(str[from - 1]!)) from -= 1;
+  while (to < str.length && !SPACE.test(str[to]!)) to += 1;
+  return { at, from, to };
+}
+
+/** What `from` to `to` of a run covers: one box, or more where a line turns. */
+function covered(
+  { run, order, left, right }: LaidRun,
+  from: number,
+  to: number,
+): Rect[] {
+  const out: Rect[] = [];
+  let open = false;
+  for (const i of order) {
+    const inside = i >= from && i < to;
+    if (inside && !open) out.push({ ...run.rect, x: left[i]!, width: 0 });
+    if (inside) out.at(-1)!.width = right[i]! - out.at(-1)!.x;
+    open = inside;
+  }
+  return out.filter((r) => r.width > 0);
 }
 
 /**
@@ -234,38 +366,25 @@ export function selectTextQuads(
   const list = runs.filter(horizontal);
   const startRun = runUnder(list, a);
   if (!startRun) return null;
-  const offsets = new Map<TextRun, number[]>();
-  const offsetsOf = (run: TextRun) => {
-    let o = offsets.get(run);
-    if (!o) offsets.set(run, (o = runOffsets(run, metrics)));
-    return o;
-  };
   let i = list.indexOf(startRun);
-  let ci = charAt(startRun, offsetsOf(startRun), a.x);
   let j = nearestRun(list, b);
-  let cj = charAt(list[j]!, offsetsOf(list[j]!), b.x);
-  if (j < i || (j === i && cj < ci)) {
+  const laid = new Map(
+    [i, j].map((k) => [k, layRun(list[k]!, metrics)] as const),
+  );
+  let first = wordAt(laid.get(i)!, a.x);
+  let last = wordAt(laid.get(j)!, b.x);
+  if (j < i || (j === i && last.at < first.at)) {
     [i, j] = [j, i];
-    [ci, cj] = [cj, ci];
+    [first, last] = [last, first];
   }
-  ci = wordStart(list[i]!.str, ci);
-  cj = wordEnd(list[j]!.str, cj);
   const pieces: Rect[] = [];
   for (let k = i; k <= j; k++) {
     const run = list[k]!;
-    const n = run.str.length;
-    const c0 = k === i ? ci : 0;
-    const c1 = k === j ? cj : n;
-    if (c1 <= c0 || n === 0) continue;
-    const o = offsetsOf(run);
-    const x0 = run.rect.x + o[c0]!;
-    const x1 = run.rect.x + o[c1]!;
-    pieces.push({
-      x: x0,
-      y: run.rect.y,
-      width: x1 - x0,
-      height: run.rect.height,
-    });
+    const from = k === i ? first.from : 0;
+    const to = k === j ? last.to : run.str.length;
+    // Of a whole run no letter has to be placed.
+    if (from === 0 && to === run.str.length) pieces.push({ ...run.rect });
+    else pieces.push(...covered(laid.get(k)!, from, to));
   }
   if (pieces.length === 0) return null;
   // Pieces side by side on one line merge; a column gutter does not.

@@ -8,6 +8,7 @@ import {
 } from "./model";
 import { quadsBounds, selectTextQuads } from "./markup";
 import type { TextRun } from "./runs";
+import { createStandardMeasure, STANDARD_FACES } from "./text";
 
 /**
  * Selecting text to mark (audit annotate-pdf#3, 2026-11-08): a press on a
@@ -230,5 +231,107 @@ describe("where letters fall inside a run", () => {
     );
     expect(quads![0]!.x).toBeCloseTo(100 + step * 7, 6);
     expect(quads![0]!.width).toBeCloseTo(step * 6, 6);
+  });
+});
+
+/**
+ * Found by using the tool (2026-12-28, editing-1): on a line in Russian,
+ * Polish, Chinese, Hebrew… a press marked nothing. The standard faces throw on
+ * a letter outside WinAnsi, and the tests above handed over faces of their own
+ * or English words. These take the editor's own measure.
+ */
+describe("marking words in other languages, with the editor's own faces", () => {
+  async function faces() {
+    const measure = await createStandardMeasure();
+    return STANDARD_FACES.map((face) => measure(face));
+  }
+  const line = (str: string, width = 400): TextRun => ({
+    ...run(str, { x: 100, y: 100, width, height: 22.8 }),
+    size: 20,
+  });
+  const at = (x: number) => ({ x, y: 110 });
+
+  it("control: those faces do throw on these letters", async () => {
+    const all = await faces();
+    expect(all).toHaveLength(12);
+    for (const m of all) expect(() => m("Аренда", 20)).toThrow(/WinAnsi/);
+  });
+
+  it.each([
+    ["Russian", "Аренда жилого помещения"],
+    ["Greek", "Μίσθωση κατοικίας Αθήνα"],
+    ["Polish", "Umowa najmu małżeństwo"],
+    ["Turkish", "Kiracı sözleşmesi ışık"],
+    ["Vietnamese", "Hợp đồng thuê nhà"],
+    ["Hindi", "किराया अनुबंध पत्र"],
+    ["Bengali", "ভাড়ার চুক্তি পত্র"],
+  ])("%s: a click marks one word, a drag marks to the last", async (_, str) => {
+    const metrics = await faces();
+    const l = line(str);
+    // The first word, and no more than it.
+    const one = selectTextQuads([l], at(105), at(105), metrics)!;
+    expect(one).toHaveLength(1);
+    expect(one[0]!.x).toBeCloseTo(100, 6);
+    const share = str.indexOf(" ") / str.length;
+    expect(one[0]!.width / 400).toBeGreaterThan(share * 0.5);
+    expect(one[0]!.width / 400).toBeLessThan(share * 1.6);
+    expect(selectTextQuads([l], at(105), at(495), metrics)).toEqual([l.rect]);
+  });
+
+  it("a Polish word ends where the same word without its accents does", async () => {
+    const metrics = await faces();
+    const word = (str: string) =>
+      selectTextQuads([line(str)], at(105), at(105), metrics)![0]!.width;
+    expect(word("zażąć umowę")).toBeCloseTo(word("zazac umowe"), 6);
+  });
+
+  it("Hebrew and Arabic: the first word is at the right end of its line", async () => {
+    const metrics = await faces();
+    for (const str of ["הסכם שכירות לדירה", "عقد إيجار سكني"]) {
+      const l = line(str);
+      const [first] = selectTextQuads([l], at(495), at(495), metrics)!;
+      expect(first!.x + first!.width).toBeCloseTo(500, 6);
+      expect(first!.width).toBeLessThan(250);
+      const [last] = selectTextQuads([l], at(105), at(105), metrics)!;
+      expect(last!.x).toBeCloseTo(100, 6);
+      expect(last!.width).toBeLessThan(250);
+      expect(selectTextQuads([l], at(495), at(105), metrics)).toEqual([l.rect]);
+      expect(selectTextQuads([l], at(105), at(495), metrics)).toEqual([l.rect]);
+    }
+  });
+
+  it("a Hebrew line of a long word and a short one: the long one is at the right", () => {
+    const l = line("אבגד ה", 60);
+    expect(selectTextQuads([l], at(158), at(158))).toEqual([
+      { ...l.rect, x: 120, width: 40 },
+    ]);
+    expect(selectTextQuads([l], at(102), at(102))).toEqual([
+      { ...l.rect, x: 100, width: 10 },
+    ]);
+  });
+
+  it("a number of two parts in a Hebrew line is marked where it is drawn", () => {
+    // Equal steps of 10 pt. Drawn: מ, a space, "12 34", a space, בא (from the
+    // left), and read from the right.
+    const l = line("אב 12 34 מ", 100);
+    expect(selectTextQuads([l], at(122), at(122))).toEqual([
+      { ...l.rect, x: 120, width: 20 },
+    ]);
+    expect(selectTextQuads([l], at(152), at(152))).toEqual([
+      { ...l.rect, x: 150, width: 20 },
+    ]);
+  });
+
+  it("Chinese and Japanese: a click marks a word, not the whole line", async () => {
+    const metrics = await faces();
+    for (const str of ["房屋租赁合同由双方签订", "契約書を確認してください"]) {
+      const l = line(str, 20 * str.length);
+      const [one] = selectTextQuads([l], at(105), at(105), metrics)!;
+      expect(one!.x).toBe(100);
+      expect(one!.width).toBeGreaterThanOrEqual(20 - 1e-6);
+      expect(one!.width).toBeLessThan(100);
+      const all = selectTextQuads([l], at(105), at(99 + 20 * str.length));
+      expect(all).toEqual([l.rect]);
+    }
   });
 });
