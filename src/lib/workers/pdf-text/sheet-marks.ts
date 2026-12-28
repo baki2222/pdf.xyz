@@ -42,7 +42,7 @@ const PERSIAN_DIGIT = /[\u06f0-\u06f9]/;
  */
 const IN_ARABIC = /\p{Nd}+(?:[.,:/]\p{Nd}+)*|./gu;
 const ELSEWHERE =
-  /[$€£₪%\u066a#±]*\p{Nd}+(?:[-+\u2212.,:/]\p{Nd}+)*[$€£₪%\u066a#±]*|./gu;
+  /[$€£₪%\u066a#±]{0,3}\p{Nd}+(?:[-+\u2212.,:/]\p{Nd}+)*[$€£₪%\u066a#±]{0,3}|./gu;
 
 const partsByUnicode = (number: string, afterArabic: boolean): string[] => [
   ...(number.match(
