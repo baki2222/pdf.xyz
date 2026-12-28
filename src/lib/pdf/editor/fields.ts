@@ -43,6 +43,8 @@ export type FileFieldType =
 export type FieldFill = string | boolean;
 
 export interface FileFieldWidget {
+  /** pdf.js's id for it (its reference), or absent for one written in place. */
+  id?: string;
   /** 0-based page of the SOURCE file. */
   source: number;
   /** The widget's box in content space. */
@@ -145,6 +147,9 @@ export function readFileFields(
         (ref ? annotPage.get(refKey(ref)) : undefined);
       if (source === undefined) return;
       widgets.push({
+        ...(ref
+          ? { id: `${ref.objectNumber}R${ref.generationNumber || ""}` }
+          : {}),
         source,
         rect: { x0: r.x, y0: r.y, x1: r.x + r.width, y1: r.y + r.height },
         ...(type === "radio" && options[i] !== undefined

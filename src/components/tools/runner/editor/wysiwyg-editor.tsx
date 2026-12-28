@@ -18,7 +18,11 @@ import {
 import { readEditPicture } from "@/lib/pdf/editor/picture-reencode";
 import { MAX_EDIT_IMAGE_BYTES } from "@/lib/pdf/edit";
 import { readEditorDocument } from "@/lib/pdf/editor-export";
-import type { FieldFill, FileField } from "@/lib/pdf/editor/fields";
+import {
+  fillableFileField,
+  type FieldFill,
+  type FileField,
+} from "@/lib/pdf/editor/fields";
 import {
   clampRectToPage,
   clampZoom,
@@ -702,6 +706,20 @@ export function WysiwygEditor({
     [pages, sourceFrames],
   );
   const pageIds = useMemo(() => pages.map((p) => p.id), [pages]);
+  /**
+   * The file's fields that are drawn as controls, by pdf.js's id: the picture
+   * of a page that has one leaves them all out.
+   */
+  const fillLocked = state.lock !== null && !state.lock.fill;
+  const liveFields = useMemo(
+    () =>
+      fillLocked
+        ? []
+        : fileFields
+            .filter(fillableFileField)
+            .flatMap((f) => f.widgets.flatMap((w) => w.id ?? [])),
+    [fileFields, fillLocked],
+  );
   /** The source page a displayed page draws, or null for a blank one. */
   const sourceOf = useCallback(
     (index: number) => pages[index]?.source ?? null,
@@ -2984,7 +3002,8 @@ export function WysiwygEditor({
                     turn={pages[slot.index]?.rotate ?? 0}
                     widgets={widgetsOn(slot.index)}
                     fills={state.fills}
-                    fillLocked={state.lock !== null && !state.lock.fill}
+                    fillLocked={fillLocked}
+                    liveFields={liveFields}
                     onFill={(name, value) =>
                       dispatch({ type: "fill", name, value })
                     }
@@ -3263,6 +3282,7 @@ function PageSheet({
   widgets,
   fills,
   fillLocked,
+  liveFields,
   onFill,
   count,
   frame,
@@ -3308,6 +3328,8 @@ function PageSheet({
   fills: Readonly<Record<string, FieldFill>>;
   /** The file's author does not allow filling its form. */
   fillLocked: boolean;
+  /** Those of the file that are controls, for the page's picture. */
+  liveFields: readonly string[];
   onFill: (name: string, value: FieldFill | null) => void;
   count: number;
   frame: ExportFrame;
@@ -3413,6 +3435,11 @@ function PageSheet({
           turn={turn}
           scale={scale}
           near={near}
+          live={
+            widgets.some((w) => fillableFileField(w.field))
+              ? liveFields
+              : undefined
+          }
         />
       )}
       {/* Far pages are bare sheets: no raster, no object layer (their
@@ -3794,11 +3821,7 @@ function FormFillLayer({
           // Ink on the page's white paper, in either colour scheme.
           style: { ...style, color: "#111827", accentColor: "#1d4ed8" },
         };
-        const fillable =
-          !locked &&
-          !field.readOnly &&
-          field.type !== "signature" &&
-          field.type !== "button";
+        const fillable = !locked && fillableFileField(field);
         if (!fillable) {
           return (
             <span
