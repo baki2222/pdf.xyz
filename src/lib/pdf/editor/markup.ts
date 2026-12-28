@@ -136,6 +136,33 @@ export function runUnder(
   return runs.find((r) => horizontal(r) && contains(r.rect, p, SLOP)) ?? null;
 }
 
+/**
+ * The run a drag from `a` to `b` begins on when `a` is beside a line and not
+ * on it: the first of that line the hand comes to. Null when no text is level
+ * with `a`, and when the drag ends before it reaches any.
+ */
+function runBeside(
+  runs: readonly TextRun[],
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+): TextRun | null {
+  const [x0, x1] = [Math.min(a.x, b.x), Math.max(a.x, b.x)];
+  const [y0, y1] = [Math.min(a.y, b.y) - SLOP, Math.max(a.y, b.y) + SLOP];
+  const reached = runs.some(
+    ({ rect: r }) =>
+      x0 < r.x + r.width && x1 > r.x && y0 < r.y + r.height && y1 > r.y,
+  );
+  if (!reached) return null;
+  const level = runs.filter(
+    ({ rect: r }) => a.y >= r.y - SLOP && a.y <= r.y + r.height + SLOP,
+  );
+  const ahead = level.filter(({ rect: r }) =>
+    b.x < a.x ? r.x < a.x : r.x + r.width > a.x,
+  );
+  const list = ahead.length > 0 ? ahead : level;
+  return list[nearestRun(list, a)] ?? null;
+}
+
 /** The run nearest `p`: the same line first, then the nearest line. */
 function nearestRun(list: readonly TextRun[], p: { x: number; y: number }) {
   let best = 0;
@@ -348,7 +375,8 @@ function covered(
 
 /**
  * The text a press-and-drag from `a` to `b` selects, as one quad per line
- * (viewer points) — or null when `a` is not on text, and the drag is a box.
+ * (viewer points) — or null when `a` is neither on text nor level with some
+ * that the drag reaches, and the drag is a box.
  *
  * Like a viewer's text selection: from the word under `a` to the word under
  * (or nearest) `b`, in the runs' reading order (pdf.js's), whole words at
@@ -364,7 +392,7 @@ export function selectTextQuads(
   metrics: readonly GlyphMetric[] = [],
 ): Rect[] | null {
   const list = runs.filter(horizontal);
-  const startRun = runUnder(list, a);
+  const startRun = runUnder(list, a) ?? runBeside(list, a, b);
   if (!startRun) return null;
   let i = list.indexOf(startRun);
   let j = nearestRun(list, b);
@@ -410,6 +438,14 @@ export function selectTextQuads(
     } else out.push(p);
   }
   return out;
+}
+
+/** A mark thinner than this either way, in points, is not seen on a page. */
+const THINNEST = 3;
+
+/** Is a markup of this size one that a person can see and press? */
+export function isVisibleMark({ width, height }: Rect): boolean {
+  return width >= THINNEST && height >= THINNEST;
 }
 
 /** The box around a set of quads. */

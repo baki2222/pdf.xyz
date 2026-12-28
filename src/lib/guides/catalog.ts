@@ -5956,7 +5956,7 @@ export const guides: Guide[] = [
         heading: "Flattened into the page, or saved as comments",
         body: [
           "Flatten into the page, the choice selected to start, draws each highlight into the page itself, with its colour multiplied over the words so they stay readable. It shows in every viewer and printout, the original text stays selectable, and nothing becomes an image. The cost is that it cannot be taken out later except with an editor that changes page content, so keep the original if you may want an unmarked copy.",
-          "Saving markups as comments writes each highlight as a standard PDF highlight annotation instead. A highlight made by selecting text keeps exactly the lines you selected. A box drawn by dragging from a spot with no text is saved as the whole area you drew, just as the page showed it, including any space beside or between the lines and any chart or picture inside it. Where the box lies over lines of text, it is split into one piece per line, so other PDF apps can tell which words it marks. Over a picture of text, such as a scanned page, the whole highlight stays the box you drew. Other PDF apps list it as a comment and let you select, edit or delete it; there are no reply threads here.",
+          "Saving markups as comments writes each highlight as a standard PDF highlight annotation instead. A highlight made by selecting text keeps exactly the lines you selected. A box drawn by dragging where no text is level with your pointer is saved as the whole area you drew, just as the page showed it, including any space beside or between the lines and any chart or picture inside it. Where the box lies over lines of text, it is split into one piece per line, so other PDF apps can tell which words it marks. Over a picture of text, such as a scanned page, the whole highlight stays the box you drew. Other PDF apps list it as a comment and let you select, edit or delete it; there are no reply threads here.",
         ],
       },
       {
@@ -6008,7 +6008,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-29",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-chat-with-a-pdf",

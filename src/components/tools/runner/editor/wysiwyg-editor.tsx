@@ -111,6 +111,7 @@ import {
 import { restOfLine } from "@/lib/pdf/editor/line-push";
 import { CSS_FONT_STACK, needsUnicodeFace } from "@/lib/pdf/editor/text";
 import {
+  isVisibleMark,
   quadsBounds,
   selectTextQuads,
   type GlyphMetric,
@@ -2365,7 +2366,11 @@ export function WysiwygEditor({
               d.id,
             );
           }
-          if (!obj) return dispatch({ type: "preview", objects: null });
+          // A hand that slid along beside a line leaves a box of a pixel.
+          const unseen =
+            obj?.kind === "highlight" && !obj.quads && !isVisibleMark(obj);
+          if (!obj || unseen)
+            return dispatch({ type: "preview", objects: null });
           commitAdd(obj, `${describeObject(obj).split(" on ")[0]} added`);
           dispatch({ type: "tool", tool: "select" });
           dispatch({ type: "select", ids: [obj.id] });

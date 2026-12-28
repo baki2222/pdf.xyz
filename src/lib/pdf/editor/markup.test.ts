@@ -6,7 +6,7 @@ import {
   type HighlightObject,
   type Rect,
 } from "./model";
-import { quadsBounds, selectTextQuads } from "./markup";
+import { isVisibleMark, quadsBounds, selectTextQuads } from "./markup";
 import type { TextRun } from "./runs";
 import { createStandardMeasure, STANDARD_FACES } from "./text";
 
@@ -38,6 +38,13 @@ function run(str: string, rect: Rect, angle = 0): TextRun {
 const L1 = run("alpha beta", { x: 100, y: 100, width: 100, height: 20 });
 const L2 = run("gamma delt", { x: 100, y: 130, width: 100, height: 20 });
 const RUNS = [L1, L2];
+
+const rect = (x: number, y: number, width: number, height: number): Rect => ({
+  x,
+  y,
+  width,
+  height,
+});
 
 describe("selectTextQuads", () => {
   it("is null when the press is not on text — the drag is a box (health: not a vacuous [])", () => {
@@ -333,5 +340,58 @@ describe("marking words in other languages, with the editor's own faces", () => 
       const all = selectTextQuads([l], at(105), at(99 + 20 * str.length));
       expect(all).toEqual([l.rect]);
     }
+  });
+});
+
+/**
+ * Found by using the tool (2026-12-28, editing-2): a hand starts beside the
+ * line, not on its first letter. That press was on no text, so the drag drew
+ * a box as high as the hand had moved, which was often one pixel.
+ */
+describe("a drag that starts beside a line", () => {
+  const top = run("First line here", rect(100, 100, 150, 20));
+  const low = run("Second line here", rect(100, 130, 160, 20));
+  const page = [top, low];
+
+  it("from the margin on the left, marks from the first word", () => {
+    const from = { x: 60, y: 110 };
+    const quads = selectTextQuads(page, from, { x: 400, y: 111 });
+    expect(quads).toEqual([top.rect]);
+  });
+
+  it("from the right, marks back from the last word", () => {
+    const from = { x: 330, y: 141 };
+    expect(selectTextQuads(page, from, { x: 60, y: 140 })).toEqual([low.rect]);
+  });
+
+  it("goes on over the next line", () => {
+    const from = { x: 60, y: 110 };
+    const quads = selectTextQuads(page, from, { x: 400, y: 141 });
+    expect(quads).toEqual([top.rect, low.rect]);
+  });
+
+  it("from between two columns, marks the one the hand goes to", () => {
+    const next = run("Next column", rect(400, 100, 120, 20));
+    const from = { x: 260, y: 110 };
+    expect(selectTextQuads([top, next], from, { x: 600, y: 110 })).toEqual([
+      next.rect,
+    ]);
+    expect(selectTextQuads([top, next], from, { x: 20, y: 110 })).toEqual([
+      top.rect,
+    ]);
+  });
+
+  it("is a box when it reaches no text, and when no text is level with it", () => {
+    const from = { x: 20, y: 110 };
+    expect(selectTextQuads(page, from, { x: 80, y: 111 })).toBeNull();
+    expect(selectTextQuads(page, from, from)).toBeNull();
+    const under = { x: 60, y: 200 };
+    expect(selectTextQuads(page, under, { x: 400, y: 240 })).toBeNull();
+  });
+
+  it("a box too thin to be seen is none", () => {
+    expect(isVisibleMark(rect(60, 110, 300, 1))).toBe(false);
+    expect(isVisibleMark(rect(60, 110, 2, 40))).toBe(false);
+    expect(isVisibleMark(rect(60, 110, 300, 12))).toBe(true);
   });
 });
