@@ -322,7 +322,24 @@ export const SVG_CORPUS: SvgSample[] = [
   {
     name: "smil-animation",
     svg: `<svg ${NS} width="200" height="60"><rect x="10" y="10" width="40" height="40" fill="#940"><animate attributeName="x" from="10" to="150" dur="4s" repeatCount="indefinite"/></rect></svg>`,
+    still: `<svg ${NS} width="200" height="60"><rect x="10" y="10" width="40" height="40" fill="#940"/></svg>`,
     pt: [150, 45],
+  },
+  {
+    // One that has started, one a quarter of the way in at the start, and one
+    // that waits: every shape of it moves by its own width in half a second.
+    name: "css-animation",
+    svg: `<svg ${NS} width="200" height="120"><style>@keyframes go{from{transform:none}to{transform:translateX(120px)}}.a{animation:go 1s linear infinite}.b{animation:go 1s linear -250ms infinite}.c{animation:go 1s linear 100ms infinite}</style><path class="a" d="M10 5h30v30h-30z" fill="#940"/><path class="b" d="M10 45h30v30h-30z" fill="#049"/><path class="c" d="M10 85h30v30h-30z" fill="#094"/></svg>`,
+    still: `<svg ${NS} width="200" height="120"><path d="M10 5h30v30h-30z" fill="#940"/><path d="M40 45h30v30h-30z" fill="#049"/><path d="M10 85h30v30h-30z" fill="#094"/></svg>`,
+    pt: [150, 90],
+  },
+  {
+    // Every way to write a time: seconds with and without a unit, ms, min, a
+    // clock, a list, another one's start or end, and a press that never comes.
+    name: "animation-clocks",
+    svg: `<svg ${NS} width="200" height="220"><rect x="10" y="5" width="20" height="20" fill="#940"><animate attributeName="x" from="10" to="170" begin="-250ms" dur="1s" repeatCount="indefinite"/></rect><rect x="90" y="30" width="20" height="20" fill="#049"><animate attributeName="x" values="10;170;10" dur="00:00:01" repeatDur="00:00.1"/></rect><rect x="10" y="55" width="20" height="20" fill="#094"><set id="for-1" attributeName="x" to="90" begin="0;5s" dur=".1"/></rect><rect x="10" y="80" width="20" height="20" fill="#609"><set attributeName="x" to="90" begin="for-1.begin + 0.1s"/></rect><rect x="10" y="105" width="20" height="20" fill="#069"><animateTransform attributeName="transform" type="translate" from="0" to="160" dur="0.0166min" fill="freeze"/></rect><rect x="10" y="130" width="20" height="20" fill="#660"><set attributeName="x" to="90" begin="click+0s; 00:00.1"/></rect><rect x="10" y="155" width="20" height="20" fill="#333"><set attributeName="x" to="90" end="100ms"/></rect><rect x="10" y="180" width="20" height="20" fill="#c06"><set attributeName="x" to="90" max="100ms"/></rect></svg>`,
+    still: `<svg ${NS} width="200" height="220"><path d="M50 5h20v20h-20z" fill="#940"/><path d="M10 30h20v20h-20z" fill="#049"/><path d="M90 55h20v20h-20z" fill="#094"/><path d="M10 80h20v20h-20z" fill="#609"/><path d="M10 105h20v20h-20z" fill="#069"/><path d="M10 130h20v20h-20z" fill="#660"/><path d="M90 155h20v20h-20z" fill="#333"/><path d="M90 180h20v20h-20z" fill="#c06"/></svg>`,
+    pt: [150, 165],
   },
   {
     name: "fallback-text-dx",

@@ -401,7 +401,7 @@ export const INSPECT = `function (text) {
   // One walk for its fonts, its patterns and its CSS animations.
   const GENERIC = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z-]+|math|emoji|fangsong|-apple-system|blinkmacsystemfont|inherit|initial)$/i;
   const wanted = new Map();
-  let animated = root.querySelector("animate,animateTransform,animateMotion,set") !== null;
+  const styled = [];
   const hasPatterns = root.querySelector("pattern") !== null;
   // Another SVG inside it is printed in the same way.
   let patterns = false;
@@ -579,6 +579,34 @@ export const INSPECT = `function (text) {
     host.style.cssText = "display:none;font-family:serif";
     return true;
   };
+  /**
+   * The page is printed some time after it opens, a long time for a large
+   * drawing, and what moves has moved on by then: a square that crosses the page
+   * in four seconds was printed 35 px along after one. So it is held at its
+   * start. An animation in a style can be paused. The drawing's own can not, so
+   * all its times are written this many times longer: what is seen at the start
+   * stays the same. Stopping the page's clock stops the browser with it.
+   */
+  const SLOWER = 1e6;
+  const LONGEST = 1e11;
+  const UNITS = { h: 3600, min: 60, ms: 0.001 };
+  const holdAtStart = () => {
+    for (const el of styled) el.style?.setProperty("animation-play-state", "paused", "important");
+    // "2s", "-1.5", "00:00:02", and the time after "other.end+" or "click-".
+    const TIME = /^([+-]?\\s*|.+[+-]\\s*)((?:\\d\\d:)?\\d\\d:\\d\\d(?:\\.\\d+)?|(?:\\d+(?:\\.\\d*)?|\\.\\d+)(h|min|ms|s)?)$/;
+    const longer = (one) =>
+      one.trim().replace(TIME, (_, before, time, unit) => {
+        const seconds = time.includes(":")
+          ? time.split(":").reduce((sum, n) => 60 * sum + Number(n), 0)
+          : parseFloat(time) * (UNITS[unit] || 1);
+        return before + Math.min(LONGEST, seconds * SLOWER).toFixed(3) + "s";
+      });
+    for (const el of root.querySelectorAll("animate,animateTransform,animateMotion,set,discard"))
+      for (const name of ["begin", "end", "dur", "repeatDur", "max"]) {
+        const value = el.getAttribute(name);
+        if (value !== null) el.setAttribute(name, value.split(";").map(longer).join(";"));
+      }
+  };
   const SILENT = new Set(["style", "script", "title", "desc", "metadata"]);
   for (const el of [root, ...root.querySelectorAll("*")]) {
     if (SILENT.has(el.localName)) continue;
@@ -592,7 +620,7 @@ export const INSPECT = `function (text) {
     if (!textInEffects && !hidden.has(el) && style.filter && style.filter !== "none")
       textInEffects = [el, ...el.querySelectorAll("text,foreignObject")].some(
         (t) => /^(text|tspan|foreignObject)$/.test(t.localName) && t.textContent.trim() !== "");
-    if (!animated && style.animationName && style.animationName !== "none") animated = true;
+    if (style.animationName && style.animationName !== "none") styled.push(el);
     if (!effects && style.filter && style.filter !== "none") effects = true;
     if (hasPatterns && !patterns && (isPattern(style.fill) || isPattern(style.stroke)))
       patterns = true;
@@ -625,6 +653,12 @@ export const INSPECT = `function (text) {
   }
 
   if (repeating && writeOutGradients()) cut = true;
+
+  const animated = styled.length > 0 || root.querySelector("animate,animateTransform,animateMotion,set") !== null;
+  if (animated) {
+    holdAtStart();
+    cut = true;
+  }
 
   if (cut) source = new XMLSerializer().serializeToString(root);
   host.remove();

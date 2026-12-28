@@ -353,8 +353,10 @@ export async function runSvgToPdf(
   for (const [n, i] of doubtful.entries()) {
     const drawing = drawings[i]!;
     const ink: PageInk = joined.ink[n] ?? "nothing";
+    // One that fades in is drawn at its start with nothing in its colours.
+    const fadesIn = drawing.inspection.animated && drawing.look === "nothing";
     // Seen by the canvas, a picture on the page is as empty as it said.
-    const seen = ink === "picture" ? drawing.look : ink;
+    const seen = ink === "picture" || fadesIn ? drawing.look : ink;
     if (seen === "nothing") return refused(i, { reason: "nothing", drawing });
     if (seen === "white") return refused(i, { reason: "white" });
   }
