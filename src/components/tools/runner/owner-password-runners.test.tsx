@@ -33,6 +33,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ToolRunner } from "./tool-runner";
 import { runnerMounted } from "@/tests/runner-mounted";
+import { getToolBySlug } from "@/lib/tools";
+import { InToolPage } from "@/tests/in-tool-page";
 import {
   OWNER_OPENED_NOTE,
   OWNER_PASSWORD_HINT,
@@ -44,8 +46,9 @@ import {
 
 /**
  * The owner-password field of Merge PDF, Extract Pages, Delete Pages,
- * Rotate PDF and Extract Images (competitor-audit backlog #11), through each
- * page's own runner: a real File dropped, the refusal, the field, the
+ * Rotate PDF and Extract Images (competitor-audit backlog #11), and since
+ * 2026-12-28 of Split PDF, Organize Pages, Multiple Pages per Sheet and PDF
+ * Booklet Maker, through each page's own runner: a real File dropped, the refusal, the field, the
  * password typed, the tool's own buttons, and the Blob handed to the
  * browser, read back.
  *
@@ -122,7 +125,14 @@ async function mount(slug: OwnerPasswordTool, files: File[]) {
   expect(kind, slug).toBeTruthy();
   const { container } = render(
     <Router>
-      <ToolRunner kind={kind!} slug={slug} />
+      {slug === "booklet-pdf" ? (
+        // One runner kind with Multiple Pages per Sheet: the page picks.
+        <InToolPage tool={getToolBySlug(slug)!}>
+          <ToolRunner kind={kind!} slug={slug} />
+        </InToolPage>
+      ) : (
+        <ToolRunner kind={kind!} slug={slug} />
+      )}
     </Router>,
   );
   await runnerMounted(container);
@@ -200,6 +210,56 @@ async function ownerOpens(slug: OwnerPasswordTool, fixture: GrantFixture) {
   );
 }
 
+/**
+ * Added 2026-12-28 (finding organize-4): these sent the same file to Unlock
+ * PDF, an upload, while their sisters above opened it here.
+ */
+const MORE_NEW_FILE_TOOLS = [
+  "split-pdf",
+  "organize-pages",
+  "n-up-pdf",
+  "booklet-pdf",
+] as const;
+
+/** Each one's own work on the two-page file, and what it saves. */
+const WORK: Record<
+  (typeof MORE_NEW_FILE_TOOLS)[number],
+  { work: () => Promise<void>; saves: RegExp; pages: number }
+> = {
+  "split-pdf": {
+    work: async () => {
+      fireEvent.change(await screen.findByDisplayValue("1-1, 2-2"), {
+        target: { value: "2" },
+      });
+      await run(/^split into 1 file$/i);
+    },
+    saves: /^download pdf$/i,
+    pages: 1,
+  },
+  "organize-pages": {
+    work: async () => {
+      fireEvent.click(
+        (
+          await screen.findAllByRole("button", { name: "Duplicate page 1" })
+        )[0]!,
+      );
+      await run(/^apply & export$/i);
+    },
+    saves: /^download organized pdf$/i,
+    pages: 3,
+  },
+  "n-up-pdf": {
+    work: () => run(/^create sheets$/i),
+    saves: /^download pdf$/i,
+    pages: 1,
+  },
+  "booklet-pdf": {
+    work: () => run(/^create booklet$/i),
+    saves: /^download pdf$/i,
+    pages: 2,
+  },
+};
+
 const FIXTURES = [AES256_NO_GRANT_FIXTURE, NO_ASSEMBLE_COPY_FIXTURE] as const;
 
 describe("the owner password, typed under a restricted file's refusal", () => {
@@ -230,6 +290,19 @@ describe("the owner password, typed under a restricted file's refusal", () => {
       expect((await PDFDocument.load(out)).getPageCount()).toBe(1);
     }, 60_000);
 
+    for (const slug of MORE_NEW_FILE_TOOLS)
+      it(`${slug} - ${fixture.file}: the work is done here, into a new PDF with no encryption, and the result says so`, async () => {
+        await ownerOpens(slug, fixture);
+        const { work, saves, pages } = WORK[slug];
+        await work();
+        const out = await download(saves);
+        expect((await PDFDocument.load(out)).getPageCount()).toBe(pages);
+        // Still there with the result: what it lost, in the sisters' words.
+        expect(screen.getByText(OWNER_OPENED_NOTE[slug]).textContent).toMatch(
+          /ha(?:s|ve) no password or restrictions\.$/,
+        );
+      }, 60_000);
+
     it(`rotate-pdf - ${fixture.file}: rotated under the author's own encryption, grant and owner password kept`, async () => {
       const original = readRestrictedFixture(fixture.file);
       await ownerOpens("rotate-pdf", fixture);
@@ -258,6 +331,7 @@ describe("the owner password, typed under a restricted file's refusal", () => {
     "remove-pages",
     "rotate-pdf",
     "extract-images",
+    ...MORE_NEW_FILE_TOOLS,
   ] as const)
     it(`${slug}: a file with BOTH passwords: refused as today, the field under it; the open password is refused with the reason; the owner password opens it`, async () => {
       const fixture = AES256_BOTH_PASSWORDS_FIXTURE;
@@ -287,9 +361,9 @@ describe("the owner password, typed under a restricted file's refusal", () => {
       // Unlock PDF link, which password it wants, and where the file goes
       // (G.7 row 4 — CI's Playwright smoke caught the field's refusal
       // dropping it, 2026-11-17). Merge PDF's list never carried a file.
-      const refusal = field
-        .closest("[data-owner-refusal]")!
-        .querySelector("[role=alert]")!;
+      const block = field.closest("[data-owner-refusal]")!;
+      expect(block.getAttribute("data-owner-refusal")).toBe(slug);
+      const refusal = block.querySelector("[role=alert]")!;
       const links = [...refusal.querySelectorAll("a")].map(
         (a) => a.textContent,
       );

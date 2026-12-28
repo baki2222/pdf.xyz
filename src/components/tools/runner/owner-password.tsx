@@ -26,6 +26,8 @@ import type { OwnerOpened } from "./owner-unlock";
  * Extract Pages, Delete Pages, Rotate PDF and Extract Images
  * (competitor-audit backlog #11). Until 2026-11-17 each of them sent the
  * file to Unlock PDF — an upload — for a password the browser can check.
+ * Since 2026-12-28 also in the tools of `./owner-password-door`, whose output
+ * is a new file too (finding organize-4).
  *
  * THE RULE (owner decision): only the OWNER password lifts the author's
  * restrictions. The open password, or no password, never produces a copy
@@ -56,6 +58,10 @@ export const OWNER_PASSWORD_HINT: Record<OwnerPasswordTool, string> = {
   "remove-pages": `Type the owner password that set this PDF's restrictions and its pages can be deleted here. The new PDF has no password or restrictions. ${CHECKED}`,
   "rotate-pdf": `Type the owner password that set this PDF's restrictions and its pages can be rotated here. The rotated copy keeps the author's passwords, encryption and restrictions. ${CHECKED}`,
   "extract-images": `Type the owner password that set this PDF's restrictions and its images can be extracted here. The PDF itself is not changed. ${CHECKED}`,
+  "split-pdf": `Type the owner password that set this PDF's restrictions and it can be split here. The new files have no password or restrictions. ${CHECKED}`,
+  "organize-pages": `Type the owner password that set this PDF's restrictions and its pages can be organized here. The new PDF has no password or restrictions. ${CHECKED}`,
+  "n-up-pdf": `Type the owner password that set this PDF's restrictions and its pages can be put on sheets here. The new PDF has no password or restrictions. ${CHECKED}`,
+  "booklet-pdf": `Type the owner password that set this PDF's restrictions and it can be made into a booklet here. The new PDF has no password or restrictions. ${CHECKED}`,
 };
 
 /** Neither the owner password nor one that opens the file. */
@@ -79,6 +85,10 @@ const OPENED_TAIL: Record<OwnerPasswordTool, string> = {
   "rotate-pdf":
     "The rotated copy keeps the author's passwords, encryption and restrictions.",
   "extract-images": "The PDF itself is not changed.",
+  "split-pdf": "The new files have no password or restrictions.",
+  "organize-pages": "The new PDF has no password or restrictions.",
+  "n-up-pdf": "The new PDF has no password or restrictions.",
+  "booklet-pdf": "The new PDF has no password or restrictions.",
 };
 
 function openedNote(tool: OwnerPasswordTool, how: string): string {
@@ -117,6 +127,10 @@ const OPEN_PASSWORD_SERVES: Record<OwnerPasswordTool, string> = {
   "remove-pages": "If its author set no restrictions",
   "rotate-pdf": "If its author allows rotating its pages",
   "extract-images": "If its author allows copying its content",
+  "split-pdf": "If its author set no restrictions",
+  "organize-pages": "If its author set no restrictions",
+  "n-up-pdf": "If its author set no restrictions",
+  "booklet-pdf": "If its author set no restrictions",
 };
 
 /**

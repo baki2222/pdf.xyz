@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { OWNER_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
 import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
 import { N_UP_COUNTS, N_UP_RTL_LABEL, N_UP_SHEETS } from "@/lib/pdf/n-up";
 import { SETTINGS_BATCH_TOOLS, batchLimitsSentence } from "@/lib/batch/tools";
@@ -74,7 +75,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Is my PDF uploaded to put several pages on one sheet?",
-      a: "No. The sheets are made in your browser tab and saved on your device; the PDF is not sent to pdf.xyz.",
+      a: `No. The sheets are made in your browser tab and saved on your device; the PDF is not sent to pdf.xyz. That holds for an encrypted PDF too: it is stopped as it opens, and the ${OWNER_PASSWORD_LABEL} field under the message takes its owner (permissions) password, checked in your browser and never uploaded. The sheets are a new file that can't carry its author's encryption, so they have no password or restrictions. The password that only opens the PDF is enough only when its author set no restrictions.`,
     },
     {
       q: "Is the text still sharp and searchable on the sheets?",

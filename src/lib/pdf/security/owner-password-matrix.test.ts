@@ -22,9 +22,13 @@ import {
   deletePages,
   extractPages,
   mergePdfs,
+  organizePages,
   setPageRotations,
+  splitPdf,
 } from "../engine";
+import { bookletPdf, DEFAULT_BOOKLET_OPTIONS } from "../booklet";
 import { extractPdfImages } from "../extract-images";
+import { DEFAULT_N_UP_OPTIONS, nUpPdf } from "../n-up";
 import type { LoadedPdf } from "@/components/tools/runner/use-single-pdf";
 import { unlockWithOwnerPassword } from "@/components/tools/runner/owner-unlock";
 import { grantAllows } from "@/components/tools/runner/restricted-grant";
@@ -34,7 +38,8 @@ import { openWithPassword, type ToolGrant } from "./open-with-password";
  * THE OWNER'S RULE as a property (competitor-audit backlog #11): for every
  * tool that carries the owner-password field, every kind of password, and
  * every cipher, nothing but the owner password lifts a restriction the
- * author set. Merge PDF, Extract Pages and Delete Pages write a new file
+ * author set. Merge PDF, Extract Pages, Delete Pages, Split PDF, Organize Pages, Multiple Pages per
+ * Sheet and PDF Booklet Maker (the last four since 2026-12-28) write a new file
  * with no encryption, so for them ONLY the owner password produces output
  * from a file whose author withholds anything. Rotate PDF (written back
  * under the author's encryption) and Extract Images (no PDF written) lift
@@ -115,6 +120,9 @@ const GRANT: Partial<Record<OwnerPasswordTool, ToolGrant>> = {
   "extract-images": { key: "copy", allows: (pdf) => grantAllows(pdf, "copy") },
 };
 
+/** The tools that lift what they do not keep: every one without a grant. */
+const NEW_FILE_TOOLS = OWNER_PASSWORD_TOOLS.filter((tool) => !(tool in GRANT));
+
 /**
  * The tool's own work on an opened file, or null when the tool's own gate
  * refuses it. Throws when the work fails — never a quiet "no output".
@@ -154,6 +162,28 @@ async function runTool(
       const out = await extractPdfImages(pdf.bytes);
       expect(out.images.length).toBeGreaterThan(0);
       return `${out.images.length} image`;
+    }
+    case "split-pdf": {
+      const out = await splitPdf(pdf.bytes, [
+        { name: "a.pdf", indices: [0] },
+        { name: "b.pdf", indices: [1] },
+      ]);
+      const pages = await Promise.all(out.map((f) => isUnencrypted(f.bytes)));
+      return `split into ${pages.join(" and ")}`;
+    }
+    case "organize-pages": {
+      const out = await organizePages(pdf.bytes, [
+        { sourceIndex: 1, rotation: 0 },
+      ]);
+      return `organized ${await isUnencrypted(out)} page`;
+    }
+    case "n-up-pdf": {
+      const out = await nUpPdf(pdf.bytes, DEFAULT_N_UP_OPTIONS);
+      return `${await isUnencrypted(out.bytes)} sheet`;
+    }
+    case "booklet-pdf": {
+      const out = await bookletPdf(pdf.bytes, DEFAULT_BOOKLET_OPTIONS);
+      return `${await isUnencrypted(out.bytes)} sides`;
     }
   }
 }
@@ -198,8 +228,8 @@ async function cellWith(
 }
 
 describe("the owner's rule: only the owner password produces output", () => {
-  it("health check: 5 tools x 4 kinds x 5 files, three ciphers, both open-password shapes", async () => {
-    expect(OWNER_PASSWORD_TOOLS).toHaveLength(5);
+  it("health check: 9 tools x 4 kinds x 5 files, three ciphers, both open-password shapes", async () => {
+    expect(OWNER_PASSWORD_TOOLS).toHaveLength(9);
     const schemes = new Set<string>();
     for (const c of CASES) {
       const opened = await openWithPassword(
@@ -223,7 +253,7 @@ describe("the owner's rule: only the owner password produces output", () => {
     }
     expect([...schemes].sort()).toEqual(["AES-128", "AES-256", "RC4 128-bit"]);
     expect(CASES.filter((c) => c.open !== "")).toHaveLength(2);
-    expect(OWNER_PASSWORD_TOOLS.length * KINDS.length * CASES.length).toBe(100);
+    expect(OWNER_PASSWORD_TOOLS.length * KINDS.length * CASES.length).toBe(180);
   });
 
   it("POSITIVE CONTROL: a non-owner opening fed straight to each tool DOES produce output: the refusal is the rule's, not a broken tool", async () => {
@@ -246,7 +276,7 @@ describe("the owner's rule: only the owner password produces output", () => {
       digitalSignatures: 0,
       protection: opened.pdf,
     };
-    for (const tool of ["merge-pdf", "extract-pages", "remove-pages"] as const)
+    for (const tool of NEW_FILE_TOOLS)
       expect(await runTool(tool, pdf, c), tool).toBeTruthy();
     // …and the grant tools' own gate is what stops them, not the engine.
     expect(await runTool("rotate-pdf", pdf, c)).toBeNull();
@@ -401,7 +431,7 @@ describe("the owner's rule has no side door", () => {
       fixture: { ...VIEW_ONLY_FIXTURE, pageCount: 1 },
       open: "",
     };
-    for (const tool of ["merge-pdf", "extract-pages", "remove-pages"] as const)
+    for (const tool of NEW_FILE_TOOLS)
       expect((await cellWith(tool, "", c, bytes)).why, tool).toBe("withheld");
   }, 60_000);
 

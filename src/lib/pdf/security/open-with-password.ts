@@ -63,8 +63,8 @@ export async function openWithPassword(
  *
  * The ONE place that decision is made in the browser outside the editor:
  * Grayscale PDF (`grayscale-unlock.ts`) and the owner-password field of
- * Merge PDF, Extract Pages, Delete Pages, Rotate PDF and Extract Images
- * (`owner-unlock.ts`) all come through here. `owner-password-matrix.test.ts`
+ * every other tool (`OWNER_PASSWORD_TOOLS`, through `owner-unlock.ts`)
+ * all come through here. `owner-password-matrix.test.ts`
  * holds it over every tool × password kind × cipher.
  */
 export type CopyOpenResult =

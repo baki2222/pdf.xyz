@@ -33,7 +33,9 @@ const NOT_YET =
  * offer the owner-password field, each with the reason.
  *
  * Competitor-audit backlog #11 (2026-11-17) gave the field to Merge PDF,
- * Extract Pages, Delete Pages, Rotate PDF and Extract Images; Grayscale PDF
+ * Extract Pages, Delete Pages, Rotate PDF and Extract Images, and organize-4
+ * (2026-12-28) to Split PDF, Organize Pages, Multiple Pages per Sheet and PDF
+ * Booklet Maker (`owner-password-door.tsx`); Grayscale PDF
  * had its own since 2026-11-08 (`grayscale-password.tsx`, the same form).
  * `src/lib/tools/encryption-claims.test.ts` DERIVES the refusing runners
  * from the catalogue and the runner each page mounts, and holds every one
@@ -43,21 +45,17 @@ const NOT_YET =
  */
 export const OWNER_PASSWORD_LEFT_OUT: readonly { slug: string; why: string }[] =
   [
-    "booklet-pdf",
     "create-forms",
     "crop-pdf",
     "edit-pdf-bookmarks",
     "edit-pdf-metadata",
     "flatten-pdf",
     "header-footer",
-    "n-up-pdf",
-    "organize-pages",
     "overlay-pdf",
     "page-numbers",
     "redact-pdf",
     "remove-annotations",
     "resize-pdf",
-    "split-pdf",
     "split-pdf-pages-in-half",
     "watermark-pdf",
   ].map((slug) => ({ slug, why: NOT_YET }));

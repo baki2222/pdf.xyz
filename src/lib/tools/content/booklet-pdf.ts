@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { OWNER_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
 import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
 import {
   BOOKLET_BACK_COVER_LABEL,
@@ -152,6 +153,10 @@ const content: ToolContent = {
     {
       q: "Is my PDF uploaded to make the booklet?",
       a: "No. The booklet is made in your browser tab and saved on your device; the PDF is not sent to pdf.xyz.",
+    },
+    {
+      q: "Can I make a booklet from a locked PDF?",
+      a: `Yes, if you have its owner (permissions) password. Choose the PDF, then type that password in the ${OWNER_PASSWORD_LABEL} field under the message. It is checked in your browser and never uploaded. The booklet is a new file that can't carry its author's encryption, so it opens without a password and without the author's restrictions. If the author set no restrictions, the password that opens the PDF works too.`,
     },
     {
       q: `Should I flip on the ${SHORT.toLowerCase()} or the ${LONG.toLowerCase()}?`,

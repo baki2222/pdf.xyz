@@ -11,6 +11,10 @@ export const OWNER_PASSWORD_TOOLS = [
   "remove-pages",
   "rotate-pdf",
   "extract-images",
+  "split-pdf",
+  "organize-pages",
+  "n-up-pdf",
+  "booklet-pdf",
 ] as const;
 
 export type OwnerPasswordTool = (typeof OWNER_PASSWORD_TOOLS)[number];

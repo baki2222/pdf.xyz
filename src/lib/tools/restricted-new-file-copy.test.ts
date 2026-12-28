@@ -58,7 +58,15 @@ describe("a restricted PDF in a tool whose output is a new file", () => {
     }
   });
 
-  for (const slug of ["merge-pdf", "extract-pages"]) {
+  // The last four since 2026-12-28 (organize-4): the field came to them.
+  for (const slug of [
+    "merge-pdf",
+    "extract-pages",
+    "split-pdf",
+    "organize-pages",
+    "n-up-pdf",
+    "booklet-pdf",
+  ]) {
     it(`${slug}: the page says why, names the owner password, and says where to type it`, () => {
       const answers = pageFaq(getToolBySlug(slug)!).map((f) => f.answer);
       const why = answers.find((a) =>

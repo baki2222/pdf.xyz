@@ -19,7 +19,8 @@ import {
 
 /**
  * The owner-password field of Merge PDF, Extract Pages, Delete Pages, Rotate
- * PDF and Extract Images (competitor-audit backlog #11), in a real browser
+ * PDF and Extract Images (competitor-audit backlog #11), and since 2026-12-28 of
+ * Split PDF, Organize Pages, Multiple Pages per Sheet and PDF Booklet Maker, in a real browser
  * against `next start`, with real encrypted fixtures (pypdf, never the
  * handler under test — `src/tests/fixtures/restricted-pdf/README.md`):
  *
@@ -77,6 +78,10 @@ const TOOLS: readonly OwnerPasswordTool[] = [
   "remove-pages",
   "rotate-pdf",
   "extract-images",
+  "split-pdf",
+  "organize-pages",
+  "n-up-pdf",
+  "booklet-pdf",
 ];
 
 async function viewer(buf: Buffer, password: string) {
@@ -156,6 +161,9 @@ async function submit(page: Page, password: string, opens = false) {
   if (!opens) await expect(field).toHaveValue("");
 }
 
+const savedPdf = (page: Page) =>
+  captureDownload(page, page.getByRole("button", { name: /^download pdf$/i }));
+
 /** The tool's own work after the owner password, checked on the download. */
 async function finish(page: Page, tool: OwnerPasswordTool, fixture: Fixture) {
   switch (tool) {
@@ -214,6 +222,29 @@ async function finish(page: Page, tool: OwnerPasswordTool, fixture: Fixture) {
         page.getByRole("button", { name: /^download image$/i }),
       );
       expect([...buf.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+      return;
+    }
+    case "split-pdf": {
+      await page.getByLabel("Page ranges").fill("2");
+      await page.getByRole("button", { name: /^split into 1 file$/i }).click();
+      expect(await unencryptedPages(await savedPdf(page))).toBe(1);
+      return;
+    }
+    case "organize-pages": {
+      await page.getByRole("button", { name: "Duplicate page 1" }).click();
+      await page.getByRole("button", { name: "Apply & export" }).click();
+      const save = page.getByRole("button", { name: "Download organized PDF" });
+      expect(await unencryptedPages(await captureDownload(page, save))).toBe(3);
+      return;
+    }
+    case "n-up-pdf": {
+      await page.getByRole("button", { name: "Create sheets" }).click();
+      expect(await unencryptedPages(await savedPdf(page))).toBe(1);
+      return;
+    }
+    case "booklet-pdf": {
+      await page.getByRole("button", { name: "Create booklet" }).click();
+      expect(await unencryptedPages(await savedPdf(page))).toBe(2);
       return;
     }
   }

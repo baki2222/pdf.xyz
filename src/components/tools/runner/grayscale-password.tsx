@@ -22,7 +22,7 @@ import type { LoadedPdf } from "./use-single-pdf";
  * the person to drop the author's restrictions is refused with the reason
  * (`./grayscale-unlock`). Sentences are constants, pinned by
  * `grayscale-password.test.tsx`. The form itself is `./password-field`,
- * shared with the owner-password field of five other tools.
+ * shared with the owner-password field of the other tools (`OWNER_PASSWORD_TOOLS`).
  */
 
 export { GRAYSCALE_PASSWORD_LABEL };
