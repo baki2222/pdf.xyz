@@ -177,7 +177,7 @@ const content: ToolContent = {
     },
     {
       title: "Place it",
-      body: `Tap or click the page where it goes. Drag it to move it and drag a corner to resize it; a picture keeps its proportions. Click Sign again to place another copy, on this page or any other, or, with it selected, use Repeat on (${repeatTargets}) to copy it to the same spot on other pages.`,
+      body: `Tap or click the page where it goes. Drag it to move it and drag a corner to resize it; a picture keeps its proportions. With a keyboard, press Enter on the pages: the signature goes to the middle of what you see, and the arrow keys move it. Click Sign again to place another copy, on this page or any other, or, with it selected, use Repeat on (${repeatTargets}) to copy it to the same spot on other pages.`,
     },
     {
       title: "Sign and save",
