@@ -1146,6 +1146,10 @@ const characters = (texts: readonly string[]) =>
  * table's characters: a line on the same rows that is not in the table (a
  * second column of prose beside it) means the table stays prose, so no word
  * is ever lost or written twice.
+ *
+ * A running line that was left out of the page may have been the table's first
+ * or last row ("Balance carried forward" on each page of a statement). Then the
+ * table is held to its other rows.
  */
 function placeTables(
   lines: GeoLine[],
@@ -1161,21 +1165,22 @@ function placeTables(
         ? [i]
         : [],
     );
-    if (
-      !indices.length ||
-      indices.some((i) => taken.has(i)) ||
-      characters(indices.map((i) => lines[i]!.text)) !==
-        characters(table.rows.flat())
-    ) {
-      continue;
-    }
+    if (!indices.length || indices.some((i) => taken.has(i))) continue;
+    const said = characters(indices.map((i) => lines[i]!.text));
+    const rows = [
+      table.rows,
+      table.rows.slice(0, -1),
+      table.rows.slice(1),
+      table.rows.slice(1, -1),
+    ].find((some) => some.length > 1 && characters(some.flat()) === said);
+    if (!rows) continue;
     for (const i of indices) taken.add(i);
     const size = Math.max(...indices.map((i) => lines[i]!.size));
     at.push({
       index: indices[0]!,
       block: {
         kind: "table",
-        rows: table.rows,
+        rows,
         lines: [],
         ...(table.rightToLeft ? { rightToLeft: true as const } : {}),
         span: {

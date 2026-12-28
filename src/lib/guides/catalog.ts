@@ -6144,7 +6144,7 @@ export const guides: Guide[] = [
         id: "layouts-to-check",
         heading: "Layouts to check by hand",
         body: [
-          "Three layouts trip the detector: two tables side by side on the same rows come out as one wide table, a cell that wraps in the first column ends its table early, and a centred one-line note directly under a table can be taken as its last row. A one-line subheading set in a table's first column also ends it, so a sectioned table can come back as several. Merged header cells are not rebuilt.",
+          "Three layouts trip the detector: two tables side by side on the same rows come out as one wide table, a cell that wraps in the first column can end its table early where the rows are printed as close together as the lines of a cell, and a centred one-line note directly under a table can be taken as its last row. A one-line subheading set in a table's first column also ends it, so a sectioned table can come back as several. Merged header cells are not rebuilt.",
           `Each page is read on its own, so by default a table that runs over three pages comes out as at least one table per page, with any header row the PDF repeats on each page repeated in each sheet. Tick ${COMBINE_TABLES_LABEL} before you press Extract tables to get one sheet, ${COMBINED_SHEET_NAME}, and one ${COMBINED_CSV_NAME}: a part on the next page that starts with the same header row is joined to the part before it, and the repeated header is left out.`,
         ],
       },
@@ -6180,7 +6180,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-22",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-convert-pdf-to-markdown",
