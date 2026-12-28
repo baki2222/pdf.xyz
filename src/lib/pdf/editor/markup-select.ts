@@ -38,8 +38,9 @@ export function runUnder(
 
 /**
  * The run a drag from `a` to `b` begins on when `a` is beside a line and not
- * on it: the first of that line the hand comes to. Null when no text is level
- * with `a`, and when the drag ends before it reaches any.
+ * on it: the first of that line the hand comes to. Null when no text it passes
+ * over or under is level with `a` (the text of the next column is level with a
+ * picture in this one), and when the drag ends before it reaches any.
  */
 function runBeside(
   runs: readonly TextRun[],
@@ -54,13 +55,13 @@ function runBeside(
   );
   if (!reached) return null;
   const level = runs.filter(
-    ({ rect: r }) => a.y >= r.y - SLOP && a.y <= r.y + r.height + SLOP,
+    ({ rect: r }) =>
+      a.y >= r.y - SLOP &&
+      a.y <= r.y + r.height + SLOP &&
+      x0 < r.x + r.width &&
+      x1 > r.x,
   );
-  const ahead = level.filter(({ rect: r }) =>
-    b.x < a.x ? r.x < a.x : r.x + r.width > a.x,
-  );
-  const list = ahead.length > 0 ? ahead : level;
-  return list[nearestRun(list, a)] ?? null;
+  return level[nearestRun(level, a)] ?? null;
 }
 
 /** The run nearest `p`: the same line first, then the nearest line. */

@@ -389,6 +389,23 @@ describe("a drag that starts beside a line", () => {
     expect(selectTextQuads(page, under, { x: 400, y: 240 })).toBeNull();
   });
 
+  it("a box over a picture is no text of the other column that is level with it", () => {
+    // 2026-12-28: a box drawn over a chart marked nine lines of the next column.
+    const caption = run("Sales by year", rect(120, 200, 80, 12));
+    const other = [110, 130, 150, 200].map((y) =>
+      run("The other column", rect(320, y, 200, 12)),
+    );
+    const list = [caption, ...other];
+    const over = { x: 60, y: 135 };
+    expect(selectTextQuads(list, over, { x: 250, y: 260 })).toBeNull();
+    const gutter = { x: 310, y: 135 };
+    expect(selectTextQuads(list, gutter, { x: 60, y: 260 })).toBeNull();
+    // Control: towards that column it is its text.
+    expect(selectTextQuads(list, gutter, { x: 530, y: 136 })).toEqual([
+      other[1]!.rect,
+    ]);
+  });
+
   it("a box too thin to be seen is none", () => {
     expect(isVisibleMark(rect(60, 110, 300, 1))).toBe(false);
     expect(isVisibleMark(rect(60, 110, 2, 40))).toBe(false);
