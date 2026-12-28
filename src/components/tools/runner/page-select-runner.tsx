@@ -172,6 +172,8 @@ function PageSelectEditor({
   const [rangeInput, setRangeInput] = useState("");
   const [rangeError, setRangeError] = useState<string | null>(null);
   const anchorRef = useRef<number | null>(null);
+  /** The ticks came from the page box, so emptying it takes them away. */
+  const byBoxRef = useRef(false);
   // The page open in the enlarge dialog, if any.
   const [zoom, setZoom] = useState<number | null>(null);
   const { busy, error, result, run, reset } = useAsyncRun<Uint8Array>();
@@ -183,10 +185,22 @@ function PageSelectEditor({
     [selected],
   );
 
+  // THE BOX AND THE TICKS NEVER DISAGREE WHILE THE BUTTON IS ON (organize-1,
+  // 2026-12-28: "10-12" in the box, "Delete 3 pages" on the button, and pages
+  // 3 to 5 gone). A range that reads as pages is ticked as it is typed; text
+  // that does not turns the button off; and ticks made any other way, all
+  // through `tick`, empty the box.
+  const tick = (next: Set<number> | ((prev: Set<number>) => Set<number>)) => {
+    setSelected(next);
+    byBoxRef.current = false;
+    setRangeInput("");
+    setRangeError(null);
+  };
+
   // Click / Enter / Space toggles a page; holding Shift selects the range from
   // the last-touched page to this one (mouse or keyboard).
   const onSelectPage = (index: number, shiftKey: boolean) => {
-    setSelected((prev) =>
+    tick((prev) =>
       shiftKey && anchorRef.current !== null
         ? selectRange(prev, anchorRef.current, index, pdf.pageCount)
         : toggleIndex(prev, index),
@@ -195,34 +209,60 @@ function PageSelectEditor({
   };
 
   const selectAll = () => {
-    setSelected(allIndices(pdf.pageCount));
+    tick(allIndices(pdf.pageCount));
     anchorRef.current = null;
   };
   const clear = () => {
-    setSelected(new Set());
+    tick(new Set());
     anchorRef.current = null;
   };
-  const invert = () =>
-    setSelected((prev) => invertSelection(prev, pdf.pageCount));
+  const invert = () => tick((prev) => invertSelection(prev, pdf.pageCount));
   // Pages 1, 3, 5… or 2, 4, 6… in one press: the fronts or the backs of a
   // duplex scan (audits extract-pages#4, remove-pages#2). The same helpers
   // and labels as Rotate PDF.
   const pickOdd = () => {
-    setSelected(oddPages(pdf.pageCount));
+    tick(oddPages(pdf.pageCount));
     anchorRef.current = null;
   };
   const pickEven = () => {
-    setSelected(evenPages(pdf.pageCount));
+    tick(evenPages(pdf.pageCount));
     anchorRef.current = null;
   };
 
-  const applyRange = () => {
+  /** Enter and Select: the ticks are there already; say what is wrong. */
+  const checkBox = () => {
     try {
-      setSelected(new Set(parsePageList(rangeInput, pdf.pageCount)));
+      parsePageList(rangeInput, pdf.pageCount);
       setRangeError(null);
-      anchorRef.current = null;
     } catch (err) {
       setRangeError(errorMessage(err));
+    }
+  };
+
+  /** The pages the box names, or what is wrong with it; null when empty. */
+  const readBox = (text: string): number[] | string | null => {
+    if (text.trim() === "") return null;
+    try {
+      return parsePageList(text, pdf.pageCount);
+    } catch (err) {
+      return errorMessage(err);
+    }
+  };
+  const box = readBox(rangeInput);
+  const boxProblem = typeof box === "string" ? box : null;
+
+  const onRangeInput = (text: string) => {
+    setRangeInput(text);
+    // An error waits until the box is left: "2-" is on its way to "2-4".
+    setRangeError(null);
+    const pages = readBox(text);
+    if (Array.isArray(pages)) {
+      setSelected(new Set(pages));
+      byBoxRef.current = true;
+      anchorRef.current = null;
+    } else if (pages === null && byBoxRef.current) {
+      setSelected(new Set());
+      byBoxRef.current = false;
     }
   };
 
@@ -235,7 +275,9 @@ function PageSelectEditor({
 
   const allSelected = isAllSelected(selected, pdf.pageCount);
   const disabled =
-    selected.size === 0 || (config.disallowSelectAll && allSelected);
+    boxProblem !== null ||
+    selected.size === 0 ||
+    (config.disallowSelectAll && allSelected);
 
   if (result) {
     return (
@@ -299,14 +341,21 @@ function PageSelectEditor({
           <input
             type="text"
             value={rangeInput}
-            onChange={(e) => setRangeInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && applyRange()}
+            onChange={(e) => onRangeInput(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && checkBox()}
+            // Not on the way to a button here: most of them empty the box,
+            // and an error drawn above a tile moves it from under the press.
+            onBlur={(e) => {
+              const to = e.relatedTarget;
+              if (!to || to.hasAttribute("data-run-trigger"))
+                setRangeError(boxProblem);
+            }}
             placeholder="e.g. 1-3, 5"
             spellCheck={false}
             aria-label="Select pages by range"
             className="bg-canvas/60 border-line text-fg focus:border-accent/40 focus:ring-accent/50 rounded-ctl w-36 border px-3.5 py-1.5 text-xs transition outline-none focus:ring-2"
           />
-          <ChipButton onClick={applyRange}>
+          <ChipButton onClick={checkBox}>
             <MousePointerClick className="size-3.5" aria-hidden />
             Select
           </ChipButton>
@@ -360,7 +409,7 @@ function PageSelectEditor({
           onIndex={setZoom}
           selected={selected.has(zoom)}
           onToggle={() => {
-            setSelected((prev) => toggleIndex(prev, zoom));
+            tick((prev) => toggleIndex(prev, zoom));
             anchorRef.current = zoom;
           }}
           onClose={() => setZoom(null)}
@@ -379,11 +428,11 @@ function PageSelectEditor({
           <div className="sm:ml-auto">
             <RunReason
               reason={
-                disabled
-                  ? selected.size === 0
+                boxProblem !== null
+                  ? "Check the page box first."
+                  : selected.size === 0
                     ? "Select at least one page first."
                     : null
-                  : null
               }
             >
               {(describedBy) => (

@@ -107,7 +107,7 @@ const content: ToolContent = {
     },
     {
       title: "Select the pages to keep",
-      body: "Click a thumbnail to add or remove that page; Shift-click adds every page between the last one you clicked and this one. To pick by number instead, fill in the field whose placeholder reads “e.g. 1-3, 5”, then click the Select chip beside it or hit Enter. The Select all, Clear and Invert buttons change the whole set at once, and Odd pages or Even pages selects every other page: 1, 3, 5 and so on, the fronts of a double-sided scan, or 2, 4, 6 and so on.",
+      body: "Click a thumbnail to add or remove that page; Shift-click adds every page between the last one you clicked and this one. To pick by number instead, fill in the field whose placeholder reads “e.g. 1-3, 5”: the pages are ticked as you type. The Select all, Clear and Invert buttons change the whole set at once, and Odd pages or Even pages selects every other page: 1, 3, 5 and so on, the fronts of a double-sided scan, or 2, 4, 6 and so on.",
     },
     {
       title: "Run the extraction",
@@ -126,7 +126,7 @@ const content: ToolContent = {
     },
     {
       q: "Which page-number formats does the range field accept?",
-      a: "Single pages (5), inclusive ranges (1-3), and open ranges that run to the last page (8-) or from the first (-4), separated by commas, semicolons or spaces, so 1 3 5 picks three pages. A range pasted from a document with a long dash between the numbers reads the same as one typed with a hyphen, and 1 - 3 with spaces round the dash is still one range. Overlaps are merged, so 1-3, 2 selects three pages. A page past the end, a 0, or a backwards range like 7-3 is refused, and the note under the box quotes the entry it could not use. Applying a range replaces the current selection, which you can then fine-tune by clicking thumbnails.",
+      a: "Single pages (5), inclusive ranges (1-3), and open ranges that run to the last page (8-) or from the first (-4), separated by commas, semicolons or spaces, so 1 3 5 picks three pages. A range pasted from a document with a long dash between the numbers reads the same as one typed with a hyphen, and 1 - 3 with spaces round the dash is still one range. Overlaps are merged, so 1-3, 2 selects three pages. A page past the end, a 0, or a backwards range like 7-3 is refused, and the note under the box quotes the entry it could not use. Typing a range replaces the current selection. You can then fine-tune it by clicking thumbnails, which empties the field.",
     },
     {
       q: "How do I save each page as its own PDF?",
