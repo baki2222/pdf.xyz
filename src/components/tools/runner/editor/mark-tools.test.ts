@@ -7,7 +7,12 @@ import {
   type EditorState,
   type Tool,
 } from "./editor-state";
-import { afterPlacing, markPressed, TEXT_MARKUP_TOOLS } from "./mark-tools";
+import {
+  afterPlacing,
+  markPressed,
+  TEXT_MARKUP_TOOLS,
+  touchOf,
+} from "./mark-tools";
 
 /**
  * A person who marks a contract marks many lines (found by using the tool,
@@ -64,6 +69,13 @@ describe("the markup tools", () => {
       "underline",
       "strikeout",
     ]);
+  });
+
+  it("a finger up or down the page scrolls it with these on, and draws with the others", () => {
+    for (const tool of TEXT_MARKUP_TOOLS.keys())
+      expect(touchOf(tool)).toBe("touch-pan-y");
+    for (const tool of ["ink", "rect", "redact"] as Tool[])
+      expect(touchOf(tool)).toBe("touch-none");
   });
 
   it("a click on a mark of the same kind picks it, to change or delete it", () => {
