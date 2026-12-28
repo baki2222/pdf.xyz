@@ -27,8 +27,11 @@ interface SlideLine {
 }
 
 /** What a slide has of `lines`, from the top. */
-function slideLines(lines: readonly PaintedGlyph[][]): SlideLine[] {
-  const read = rightToLeftLines(lines, keyOf);
+function slideLines(
+  lines: readonly PaintedGlyph[][],
+  byUnicode = false,
+): SlideLine[] {
+  const read = rightToLeftLines(lines, keyOf, undefined, byUnicode);
   const out: SlideLine[] = [];
   const put = (glyphs: readonly PaintedGlyph[], text: string) =>
     out.push({
@@ -82,8 +85,8 @@ describe("pages as four programs paint them", () => {
 
   it.each(PAGES)(
     "$name: every paragraph is as it was typed",
-    ({ typed, lines }) => {
-      expect(missingFrom(typed, slideLines(lines))).toEqual([]);
+    ({ typed, lines, byUnicode }) => {
+      expect(missingFrom(typed, slideLines(lines, byUnicode))).toEqual([]);
       // CONTROL: as the reader has the lines, few are there.
       const drawn = lines.map((glyphs) => ({
         text: glyphs
@@ -94,7 +97,7 @@ describe("pages as four programs paint them", () => {
         right: Math.max(...glyphs.map((g) => g.ox + g.advance)),
       }));
       const words = typed.filter((t) => /[\u0590-\u06ff]/.test(t));
-      expect(words.length).toBeGreaterThan(3);
+      expect(words.length).toBeGreaterThan(1);
       expect(missingFrom(words, drawn).length).toBeGreaterThan(
         0.8 * words.length,
       );

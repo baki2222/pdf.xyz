@@ -53,8 +53,14 @@ export const asDrawn = (text: string): string =>
     .reverse()
     .join(" ");
 
-export async function docxRightToLeftProbePdf(): Promise<Uint8Array> {
-  const { sentence, rows } = DOCX_RIGHT_TO_LEFT_PROBE;
+/** The page, or one with other words in its places. */
+export async function docxRightToLeftProbePdf(
+  words: {
+    sentence: string;
+    rows: readonly (readonly string[])[];
+  } = DOCX_RIGHT_TO_LEFT_PROBE,
+): Promise<Uint8Array> {
+  const { sentence, rows } = words;
   const signs = [...new Set([sentence, ...rows.flat()].join(""))].sort();
   const codeOf = new Map(signs.map((sign, i) => [sign, 33 + i]));
   const wide = (sign: string) => (sign === " " ? EM.space : EM.sign);

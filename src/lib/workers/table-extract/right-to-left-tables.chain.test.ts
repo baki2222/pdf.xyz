@@ -32,6 +32,9 @@ import { openStatementZip } from "../statement-files";
 
 /** Signs of direction, and the tatweel poppler never prints. */
 const HIDDEN = /[\u0000\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+/** Marks beside a number's own signs, or round the whole of it. */
+const MARKED_NUMBER =
+  /\u200f[-+/#$€£₪%\u066a±\u2212]\u200f|\u200e[^\p{L}\s\u200e]{2,40}\u200e/gu;
 const SHEET = "xl/worksheets/sheet1.xml";
 const FROM_RIGHT = /<sheetView rightToLeft="1" workbookViewId="0"\/>/;
 
@@ -142,9 +145,14 @@ describe("a table that reads from the right", () => {
       const sheets = await recordedSheets({ layout, bbox: xhtml });
       const tables = await recordedTables(xhtml);
       expect(sheets.parts).not.toBeNull();
-      for (const parts of [sheets.parts, tables.parts])
-        for (const [part, text] of Object.entries(parts ?? {}))
-          expect(HIDDEN.test(text), part).toBe(false);
+      for (const [part, text] of Object.entries(tables.parts ?? {}))
+        expect(HIDDEN.test(text), part).toBe(false);
+      // Until 2026-12-28 none was in PDF to Excel's either. Now a number that
+      // Excel would draw otherwise than the page has them, in text alone.
+      for (const [part, text] of Object.entries(sheets.parts!)) {
+        const rest = text.replace(MARKED_NUMBER, "");
+        expect(HIDDEN.test(rest), part).toBe(false);
+      }
     },
   );
 

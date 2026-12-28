@@ -6735,8 +6735,10 @@ describe("Translate PDF: the retired ZIP-only sentences stay retired", () => {
 describe("PDF to Word: text that reads from the right", () => {
   const CLAIM =
     "Arabic, Hebrew, Persian and Urdu text comes through in reading order, from right to left.";
+  // Until 2026-12-28 the first said "most often lam and alef in Arabic":
+  // PDF to Word reads those by the page's shapes now (`docx-lam-alef.ts`).
   const LIMITS = [
-    "In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign often stands on the wrong letter or a word comes out in two parts.",
+    "In some fonts a few letters of a word can change places, and in text with vowel signs a sign often stands on the wrong letter or a word comes out in two parts.",
     "On a line that mixes these languages with English or numbers, a part can stand in the wrong place.",
   ];
   /** What a rewrite would reach for, each false of the engine. */
@@ -6821,20 +6823,26 @@ describe("PDF to Word: text that reads from the right", () => {
       ).toBe(true);
   });
 
-  it("the limit beside it is real: a lam and an alef can change places", async () => {
+  it("the limit beside it is real: letters can change places", async () => {
     const { flowInReadingOrder } =
       await import("../workers/pdf-text/reading-flow");
     const { rightToLeftPages } = await import("@/tests/right-to-left-pages");
     const { parseBboxFlow } = await import("../workers/pdf-text/parse");
     const wrong: string[] = [];
+    const letters = (word: string) => [...word].sort().join("");
     for (const page of rightToLeftPages()) {
       const words = new Set(page.typed.join(" ").split(/\s+/u));
+      const same = new Set([...words].map(letters));
       const { pages } = await flowInReadingOrder(parseBboxFlow(page.xhtml));
       for (const word of pages
         .flatMap((p) => p.paragraphs.flat())
         .join(" ")
         .split(/\s+/u))
-        if (/\p{Script=Arabic}{3}/u.test(word) && !words.has(word))
+        if (
+          /\p{Script=Arabic}{3}/u.test(word) &&
+          !words.has(word) &&
+          same.has(letters(word))
+        )
           wrong.push(word);
     }
     expect(wrong.length).toBeGreaterThan(0);
@@ -6886,6 +6894,99 @@ describe("PDF to Word: text that reads from the right", () => {
         name,
       ).toEqual([]);
     }
+  });
+});
+
+/**
+ * 2026-12-28: a number at the start or end of a line that reads from the right
+ * stands as the page has it, for the three programs that were measured. The
+ * pages said nothing of it before but that "a part can stand in the wrong
+ * place", which is still so on a line with English in it.
+ */
+describe("numbers at the ends of a line that reads from the right", () => {
+  const TOOLS = ["pdf-to-word", "pdf-to-excel", "pdf-to-powerpoint"];
+
+  it.each(TOOLS)("%s: the page says it", async (slug) => {
+    const { RIGHT_TO_LEFT_NUMBERS } =
+      await import("./right-to-left-slides-copy");
+    const texts = (await containersFor(slug)).map((container) =>
+      attributedTo(container, slug)
+        .map(({ sentence }) => sentence)
+        .join(" "),
+    );
+    expect(texts.some((text) => text.includes(RIGHT_TO_LEFT_NUMBERS))).toBe(
+      true,
+    );
+  });
+
+  it("of the programs whose recorded pages the engine reads so, and no other", async () => {
+    const { RIGHT_TO_LEFT_NUMBERS } =
+      await import("./right-to-left-slides-copy");
+    const { rightToLeftPages } = await import("@/tests/right-to-left-pages");
+    const { flowInReadingOrder } =
+      await import("../workers/pdf-text/reading-flow");
+    const { parseBboxFlow } = await import("../workers/pdf-text/parse");
+    const AT_AN_END =
+      /^[^\p{L}\s]*\p{Nd}[^\p{L}\s]* |[ ][^\p{L}\s]*\p{Nd}[^\p{L}\s]*$/u;
+    const read = new Map<string, number>();
+    for (const page of rightToLeftPages()) {
+      if (!page.name.endsWith("-numbers")) continue;
+      const { pages } = await flowInReadingOrder(parseBboxFlow(page.xhtml));
+      const lines = new Set(
+        pages.flatMap((p) => p.paragraphs.map((cells) => cells.join(" "))),
+      );
+      const own = page.typed.filter((line) => AT_AN_END.test(line));
+      expect(own.length, page.name).toBeGreaterThan(2);
+      const missing = own.filter((line) => !lines.has(line));
+      expect(missing, page.name).toEqual([]);
+      read.set(page.madeBy, (read.get(page.madeBy) ?? 0) + own.length);
+    }
+    const named = /when (\w+), (\w+) or (\w+) made the PDF/.exec(
+      RIGHT_TO_LEFT_NUMBERS,
+    )!;
+    expect([...read.keys()].sort()).toEqual(named.slice(1).sort());
+  });
+
+  it("a slide shows the shekel sign where the page has it; only its text differs", async () => {
+    // Shipped until 2026-12-28, when `slide-numbers.ts` cured what it says.
+    const SHIPPED =
+      "PowerPoint can set such a line wider or narrower than the PDF does, and can show a shekel sign on the other side of its amount.";
+    const BAN = /\bshows? (?:a|the) shekel sign on the other side/;
+    expect(SHIPPED).toMatch(BAN);
+    const { RIGHT_TO_LEFT_SLIDES_LIMITS } =
+      await import("./right-to-left-slides-copy");
+    expect(RIGHT_TO_LEFT_SLIDES_LIMITS).not.toMatch(BAN);
+    expect(RIGHT_TO_LEFT_SLIDES_LIMITS).toMatch(/copy .* shekel sign/);
+    const { withMovedSigns } =
+      await import("../workers/pdf-office-export/slide-numbers");
+    const amount = [..."₪250"].map((text, i) => ({ text, x0: i * 6, em: 10 }));
+    const text = withMovedSigns(amount as never)
+      .map((l) => l.text)
+      .join("");
+    expect([..."₪250"].sort()).toEqual([...text].sort());
+    expect(text).toBe("250₪");
+  });
+
+  it("Excel's page names the hidden marks, and there are some", async () => {
+    const texts = (await containersFor("pdf-to-excel")).map((container) =>
+      attributedTo(container, "pdf-to-excel")
+        .map(({ sentence }) => sentence)
+        .join(" "),
+    );
+    expect(
+      texts.some((t) =>
+        t.includes(
+          "a cell can have an invisible mark inside or beside such a number, and a search for the whole number then misses it",
+        ),
+      ),
+    ).toBe(true);
+    const { markedText } = await import("../workers/pdf-text/sheet-marks");
+    expect(
+      markedText([
+        { text: "2027-01-15", drawn: "15-01-2027" },
+        { text: "تاريخ", drawn: "خيرات" },
+      ]),
+    ).toContain("2027\u200f-");
   });
 });
 

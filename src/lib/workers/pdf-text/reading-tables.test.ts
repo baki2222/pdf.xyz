@@ -11,6 +11,8 @@ const turned = (xhtml: string) => {
   return step.value;
 };
 const HEBREW = drawnWord("שלום");
+/** Before a text that starts at the right, up to the workbook (`./sheet-marks`). */
+const RIGHT = "\u2067";
 
 describe("turnedPages", () => {
   it("names only pages that are turned: an English document has none", () => {
@@ -50,7 +52,7 @@ describe("sheetLines", () => {
           [[400, HEBREW]],
         ]),
       ),
-    ).toEqual([["שלום", "4"], ["שלום"]]);
+    ).toEqual([[RIGHT + "שלום", "4"], [RIGHT + "שלום"]]);
   });
 
   it("a wide space down the page is an empty line, a narrow one is none", () => {
@@ -62,8 +64,9 @@ describe("sheetLines", () => {
           [[400, HEBREW]],
         ]),
       );
-    expect(gap(0)).toEqual([["שלום"], ["שלום"]]);
-    expect(gap(1)).toEqual([["שלום"], [], ["שלום"]]);
+    const line = [RIGHT + "שלום"];
+    expect(gap(0)).toEqual([line, line]);
+    expect(gap(1)).toEqual([line, [], line]);
   });
 
   it("text written up the page comes last, on a line of its own, and is no column", () => {

@@ -21,6 +21,10 @@ export interface PositionedTextItem {
   width: number;
   /** Rendered (font) height of the run in points. */
   height: number;
+  /** How the page draws it, where the text is in reading order. */
+  drawn?: string;
+  /** See `DrawnWord` (`../pdf-text/parse`). */
+  leads?: true;
 }
 
 /** One page's positioned text plus its media box, 1-based page number. */
@@ -126,6 +130,8 @@ export interface Phrase {
   x0: number;
   x1: number;
   words: number;
+  /** The runs it is of, where the page is turned (`../pdf-text/sheet-marks`). */
+  from?: PositionedTextItem[];
 }
 
 /** One printed row of the page: its phrases, left to right. */
@@ -203,8 +209,15 @@ function phrasesOf(row: WordRow, neighbours: readonly WordRow[]): Phrase[] {
       last.text = `${last.text} ${text}`;
       last.x1 = Math.max(last.x1, word.x + word.width);
       last.words += count;
+      last.from?.push(word);
     } else
-      phrases.push({ text, x0: word.x, x1: word.x + word.width, words: count });
+      phrases.push({
+        text,
+        x0: word.x,
+        x1: word.x + word.width,
+        words: count,
+        ...(word.drawn === undefined ? {} : { from: [word] }),
+      });
   });
   return phrases;
 }

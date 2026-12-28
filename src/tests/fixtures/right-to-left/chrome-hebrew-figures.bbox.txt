@@ -1,0 +1,129 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title></title>
+</head>
+<body>
+<doc>
+  <page width="595.919980" height="842.880000">
+    <flow>
+      <block xMin="555.351539" yMin="10.886718" xMax="584.999976" yMax="24.292968">
+        <line xMin="555.351539" yMin="10.886718" xMax="584.999976" yMax="24.292968">
+          <word xMin="555.351539" yMin="10.886718" xMax="584.999976" yMax="24.292968">ךיראת</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="413.203108" yMin="10.886718" xMax="439.699200" yMax="24.292968">
+        <line xMin="413.203108" yMin="10.886718" xMax="439.699200" yMax="24.292968">
+          <word xMin="413.203108" yMin="10.886718" xMax="439.699200" yMax="24.292968">רואית</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="265.054676" yMin="10.886718" xMax="287.619129" yMax="24.292968">
+        <line xMin="265.054676" yMin="10.886718" xMax="287.619129" yMax="24.292968">
+          <word xMin="265.054676" yMin="10.886718" xMax="287.619129" yMax="24.292968">םוכס</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="127.195307" yMin="10.886718" xMax="152.302728" yMax="24.292968">
+        <line xMin="127.195307" yMin="10.886718" xMax="152.302728" yMax="24.292968">
+          <word xMin="127.195307" yMin="10.886718" xMax="152.302728" yMax="24.292968">ןופלט</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="523.617166" yMin="34.136717" xMax="584.999975" yMax="47.542967">
+        <line xMin="523.617166" yMin="34.136717" xMax="584.999975" yMax="47.542967">
+          <word xMin="523.617166" yMin="34.136717" xMax="584.999975" yMax="47.542967">2027-01-15</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="374.999984" yMin="34.136717" xMax="439.693341" yMax="47.542967">
+        <line xMin="374.999984" yMin="34.136717" xMax="439.693341" yMax="47.542967">
+          <word xMin="374.999984" yMin="34.136717" xMax="402.755843" yMax="47.542967">דרשמ</word>
+          <word xMin="406.089827" yMin="34.136717" xMax="439.693341" yMax="47.542967">תוריכש</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="263.601552" yMin="34.136717" xMax="287.624992" yMax="47.542967">
+        <line xMin="263.601552" yMin="34.136717" xMax="287.624992" yMax="47.542967">
+          <word xMin="263.601552" yMin="34.136717" xMax="287.624992" yMax="47.542967">500-</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="88.242184" yMin="34.136717" xMax="152.302728" yMax="47.542967">
+        <line xMin="88.242184" yMin="34.136717" xMax="152.302728" yMax="47.542967">
+          <word xMin="88.242184" yMin="34.136717" xMax="152.302728" yMax="47.542967">03-1234567</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="523.617166" yMin="57.386716" xMax="584.999975" yMax="70.792966">
+        <line xMin="523.617166" yMin="57.386716" xMax="584.999975" yMax="70.792966">
+          <word xMin="523.617166" yMin="57.386716" xMax="584.999975" yMax="70.792966">2027-02-15</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="380.074207" yMin="57.386716" xMax="439.699200" yMax="70.792966">
+        <line xMin="380.074207" yMin="57.386716" xMax="439.699200" yMax="70.792966">
+          <word xMin="380.074207" yMin="57.386716" xMax="400.095690" yMax="70.792966">#45</word>
+          <word xMin="403.435530" yMin="57.386716" xMax="439.699200" yMax="70.792966">הקוזחת</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="231.128900" yMin="57.386716" xMax="287.624991" yMax="70.792966">
+        <line xMin="231.128900" yMin="57.386716" xMax="287.624991" yMax="70.792966">
+          <word xMin="231.128900" yMin="57.386716" xMax="287.624991" yMax="70.792966">₪1,250.00</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="90.925777" yMin="57.386716" xMax="152.302732" yMax="70.792966">
+        <line xMin="90.925777" yMin="57.386716" xMax="152.302732" yMax="70.792966">
+          <word xMin="90.925777" yMin="57.386716" xMax="104.027339" yMax="70.792966">םוי</word>
+          <word xMin="107.361324" yMin="57.386716" xMax="124.951167" yMax="70.792966">לכב</word>
+          <word xMin="128.285155" yMin="57.386716" xMax="152.302732" yMax="70.792966">9-17</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="524.941388" yMin="80.636715" xMax="584.999979" yMax="94.042965">
+        <line xMin="524.941388" yMin="80.636715" xMax="584.999979" yMax="94.042965">
+          <word xMin="524.941388" yMin="80.636715" xMax="584.999979" yMax="94.042965">15/03/2027</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="411.410143" yMin="80.636715" xMax="439.693345" yMax="94.042965">
+        <line xMin="411.410143" yMin="80.636715" xMax="439.693345" yMax="94.042965">
+          <word xMin="411.410143" yMin="80.636715" xMax="439.693345" yMax="94.042965">למשח</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="274.359364" yMin="80.636715" xMax="287.619129" yMax="94.042965">
+        <line xMin="274.359364" yMin="80.636715" xMax="287.619129" yMax="94.042965">
+          <word xMin="274.359364" yMin="80.636715" xMax="287.619129" yMax="94.042965">±5</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="91.886715" yMin="80.636715" xMax="152.308591" yMax="94.042965">
+        <line xMin="91.886715" yMin="80.636715" xMax="152.308591" yMax="94.042965">
+          <word xMin="91.886715" yMin="80.636715" xMax="111.908198" yMax="94.042965">123</word>
+          <word xMin="115.253901" yMin="80.636715" xMax="121.927729" yMax="94.042965">3</word>
+          <word xMin="125.273432" yMin="80.636715" xMax="152.308591" yMax="94.042965">972+</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>

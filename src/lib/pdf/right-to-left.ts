@@ -31,6 +31,7 @@ import {
   readsFromRight,
   type NamedBy,
 } from "@/lib/workers/pdf-text/reading-letters";
+import { goesOn } from "@/lib/workers/pdf-text/reading-numbers";
 import { asDrawn } from "./as-drawn";
 import { readCell, type Drawn, type Side } from "./right-to-left-cell";
 import { lanesOf } from "./right-to-left-lanes";
@@ -76,8 +77,6 @@ const LINE_END = { str: "", width: 0, hasEOL: true };
 const NEW_LINE = 1.2;
 /** Lines this many of their heights apart are not one paragraph. */
 const PARAGRAPH = 1.7;
-/** A line narrower than this, in ems, is not one that filled its paragraph. */
-const FULL_LINE = 20;
 /** Lines that start this near to each other start at one margin. */
 const AT_MARGIN = 0.3;
 /** Of both directions is a page where neither has more words than this times. */
@@ -678,17 +677,14 @@ function sideOf(lines: readonly FlowLine[], page: Page): Side {
   };
 }
 
-/**
- * Does the paragraph go on from `line` into `next`? It does when the first word
- * of `next` had no room left on `line`; `edge` is how far left any line goes.
- */
-function goesOn(line: Line, next: Line, edge: number): boolean {
-  const { x0, x1 } = line.cells[0]!;
-  if (x1 - x0 < FULL_LINE * line.em) return false;
+/** Does the paragraph go on from `line` into `next`? `edge`: see {@link goesOn}. */
+function wrapsInto(line: Line, next: Line, edge: number): boolean {
   const { letters } = next.cells[0]!;
   let from = letters.length - 1;
   while (from > 0 && letters[from - 1]!.kind !== "space") from -= 1;
-  return x0 - edge < letters.at(-1)!.x1 - letters[from]!.x0 + SPACE * line.em;
+  const { x0, x1 } = line.cells[0]!;
+  const word = letters.at(-1)!.x1 - letters[from]!.x0;
+  return goesOn({ x0, x1, em: line.em }, word, edge);
 }
 
 /**
@@ -707,7 +703,7 @@ function sidesOf(lines: readonly Line[], page: Page): Map<Line, Side> {
     if (side.fromRight && startsAtMargin(open, page)) side.fromRight = false;
     const edge = open.reduce((x, l) => Math.min(x, l.cells[0]!.x0), Infinity);
     const onward = open.map(
-      (line, i) => !!open[i + 1] && goesOn(line, open[i + 1]!, edge),
+      (line, i) => !!open[i + 1] && wrapsInto(line, open[i + 1]!, edge),
     );
     open.forEach((line, i) =>
       out.set(line, { ...side, starts: !onward[i - 1], wraps: onward[i] }),
