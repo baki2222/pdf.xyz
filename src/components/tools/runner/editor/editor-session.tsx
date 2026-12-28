@@ -455,16 +455,26 @@ function EditorSession({
                 )}
                 <RunReason reason={empty ? config.emptyReason : null}>
                   {(describedBy) => (
-                    <RunButton
-                      onClick={onApply}
-                      busy={busy}
-                      describedBy={describedBy}
-                      disabled={empty}
-                      busyLabel="Applying…"
+                    <div
+                      className="contents"
+                      // The box being typed in keeps the focus: losing it
+                      // closes it, which moves this button from under the
+                      // press. `onApply` finishes the box.
+                      onMouseDown={(e) => {
+                        if (state.editing) e.preventDefault();
+                      }}
                     >
-                      <FileDown className="size-4" aria-hidden />
-                      Apply &amp; download
-                    </RunButton>
+                      <RunButton
+                        onClick={onApply}
+                        busy={busy}
+                        describedBy={describedBy}
+                        disabled={empty}
+                        busyLabel="Applying…"
+                      >
+                        <FileDown className="size-4" aria-hidden />
+                        Apply &amp; download
+                      </RunButton>
+                    </div>
                   )}
                 </RunReason>
               </div>
