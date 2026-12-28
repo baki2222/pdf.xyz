@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   CHROMIUM_ENV_PASSTHROUGH,
@@ -5,6 +6,7 @@ import {
   chromiumArgs,
   chromiumEnv,
   createNativeChromiumPdfRunner,
+  defaultChromiumLaunch,
   htmlDocumentContentType,
   nativeHtmlRenderDeps,
   probeChromiumFromConfig,
@@ -13,7 +15,11 @@ import {
   VIRTUAL_TIME_BUDGET_MS,
   type ChromiumLaunch,
 } from "./native";
-import type { NativeHtmlRenderConfig } from "./native-config";
+import {
+  HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES,
+  type NativeHtmlRenderConfig,
+} from "./native-config";
+import { RenderMemoryError } from "./memory-watch";
 import type { RenderNetworkSeams } from "./network";
 import {
   RenderOutputTooLargeError,
@@ -1033,9 +1039,11 @@ describe("a webpage render is the page the site answered with, or a named failur
     // Both sides of the boundary, so a threshold off by one in either
     // direction goes red.
     const statuses = [200, 203, 399, 400, 401, 403, 404, 410, 429, 500, 503];
-    const seen = [];
-    for (const status of statuses)
-      seen.push(await failureOf(renderPath(site({ "/page": { status } }))));
+    const seen = await Promise.all(
+      statuses.map((status) =>
+        failureOf(renderPath(site({ "/page": { status } }))),
+      ),
+    );
     expect(seen).toEqual(
       statuses.map((status) =>
         status >= 400 ? { reason: "http", status } : null,
@@ -1304,5 +1312,129 @@ describe("a render past its deadline", () => {
     await expect(
       runner(fakeChromium({ pdf: big })).renderHtml(HTML),
     ).rejects.toBeInstanceOf(RenderOutputTooLargeError);
+  });
+});
+
+/**
+ * The look at a browser's memory (2026-12-28) is a timer beside the render:
+ * it must end with it, however it ends, and change nothing under the limit.
+ */
+describe("the watch on a browser's memory", () => {
+  /** The render with a browser that has a number, and every timer it set. */
+  async function watched(
+    launch: ChromiumLaunch,
+    memoryOf: () => number | null,
+    signal?: AbortSignal,
+  ) {
+    const set = vi.spyOn(globalThis, "setInterval");
+    const cleared = vi.spyOn(globalThis, "clearInterval");
+    try {
+      const answer = await createNativeChromiumPdfRunner(config, {
+        launch,
+        fs: fsStub(),
+        resolveOnPath: () => true,
+        network: publicNet,
+        memoryOf,
+      })
+        .renderHtml(HTML, undefined, signal ? { signal } : {})
+        .catch((e: unknown) => e);
+      const ended = new Set(cleared.mock.calls.map(([timer]) => timer));
+      return {
+        answer,
+        watches: set.mock.results.length,
+        running: set.mock.results.filter((r) => !ended.has(r.value)).length,
+      };
+    } finally {
+      set.mockRestore();
+      cleared.mockRestore();
+    }
+  }
+
+  /** A browser that prints only after its memory was looked at. */
+  function printsOnceLookedAt(holds: number | null) {
+    let look: () => void = () => {};
+    const looked = new Promise<void>((resolve) => (look = resolve));
+    const fake = fakeChromium();
+    const launch: ChromiumLaunch = (...args) => {
+      const proc = fake.launch(...args);
+      const write = proc.pipe.write;
+      proc.pipe.write = (message) =>
+        message.includes("Page.printToPDF")
+          ? void looked.then(() => write(message))
+          : write(message);
+      return { ...proc, pid: 7 };
+    };
+    return { launch, memoryOf: () => (look(), holds) };
+  }
+
+  /** One that never answers. */
+  const silent =
+    (exited: Promise<void> = new Promise(() => {})): ChromiumLaunch =>
+    () => {
+      let exit: () => void = () => {};
+      const killed = new Promise<void>((resolve) => (exit = resolve));
+      return {
+        pid: 7,
+        pipe: { write: () => {}, onData: () => {}, onClose: () => {} },
+        kill: () => exit(),
+        exited: Promise.race([exited, killed]),
+      };
+    };
+
+  it.each([1, HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES, null])(
+    "a page printed while it holds %s gives the bytes it always gave",
+    async (holds) => {
+      const { launch, memoryOf } = printsOnceLookedAt(holds);
+      const { answer, watches, running } = await watched(launch, memoryOf);
+      expect(answer).toEqual(PDF);
+      expect([watches, running]).toEqual([1, 0]);
+    },
+  );
+
+  it("ends with a refusal, an abort, and a browser that dies at once", async () => {
+    const over = () => HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES + 1;
+    const refused = await watched(silent(), over);
+    expect(refused.answer).toBeInstanceOf(RenderMemoryError);
+    expect([refused.watches, refused.running]).toEqual([1, 0]);
+
+    const stop = new AbortController();
+    // Over the limit in the same moment: the attempt is another worker's now.
+    const aborted = await watched(
+      silent(),
+      () => (stop.abort(), over()),
+      stop.signal,
+    );
+    expect(aborted.answer).toMatchObject({ name: "AttemptAbortedError" });
+    expect([aborted.watches, aborted.running]).toEqual([1, 0]);
+
+    const died = await watched(silent(Promise.resolve()), () => 1);
+    expect(String(died.answer)).toMatch(/exited before the render finished/);
+    expect([died.watches, died.running]).toEqual([1, 0]);
+  });
+
+  it("none starts for a browser that did not", async () => {
+    const memoryOf = vi.fn(() => 1);
+    const missing = path.join(__dirname, "no-such-browser");
+    const { answer, watches } = await watched(
+      (_, args, options) => defaultChromiumLaunch(missing, args, options),
+      memoryOf,
+    );
+    expect(answer).toBeInstanceOf(Error);
+    expect(watches).toBe(0);
+    expect(memoryOf).not.toHaveBeenCalled();
+  });
+
+  it("the real launcher gives the number of the process it started", async () => {
+    const proc = defaultChromiumLaunch(
+      process.execPath,
+      ["-e", "process.stdin.resume(); setInterval(() => {}, 1000)"],
+      { env: {}, windowsHide: true },
+    );
+    try {
+      expect(() => process.kill(proc.pid!, 0)).not.toThrow();
+    } finally {
+      proc.kill();
+      await proc.exited;
+    }
   });
 });

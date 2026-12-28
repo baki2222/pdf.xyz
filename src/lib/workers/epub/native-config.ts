@@ -3,7 +3,7 @@
  * the tool page, the upload gate and the engine read the same numbers.
  *
  * The book is rendered by the HTML renderer's Chromium (`../html-render`), so
- * the binary, the time bound and the output cap are that engine's
+ * the binary and the time, memory and output bounds are that engine's
  * (`resolveNativeHtmlRenderConfig`); only what is particular to a ZIP of
  * chapters lives here. `EPUB_TOOLS` is re-exported so the guard that walks
  * every `*native-config.ts` links this engine to the ceiling it declares by

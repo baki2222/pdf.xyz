@@ -32,6 +32,8 @@ import {
 } from "./native-config";
 import { DEFAULT_EPUB_RENDER_OPTIONS } from "@/lib/jobs/epub-render-options";
 import { HTML_DOCUMENT_URL } from "../html-render/document-url";
+import { RenderTimeoutError } from "../html-render/engine";
+import { RenderMemoryError } from "../html-render/memory-watch";
 import {
   docxNamedEpub,
   drmBook,
@@ -70,7 +72,7 @@ function counting() {
         );
       },
     },
-    limits: { maxInputBytes: 50 * 1024 * 1024, timeoutMs: 120_000 },
+    limits: { maxInputBytes: 50 * 1024 * 1024 },
   };
   return { deps, calls: () => calls };
 }
@@ -751,5 +753,38 @@ describe("a package with a tag its writer never closed", () => {
       const neither = await obfuscatedRealFontBook("idpf", "another", second);
       expect(open(neither).fontsLeftOut.size).toBe(1);
     }
+  });
+});
+
+/**
+ * Until 2026-12-28 the time limit was recognised by "timed out" anywhere in
+ * the message, so a browser that failed for another reason with those words
+ * in it was blamed on the book, for good.
+ */
+describe("the limits of the print", () => {
+  const failing = (error: Error) =>
+    epub2Book().then((book) =>
+      runEpubToPdf(book, {
+        chromium: { renderPackage: () => Promise.reject(error) },
+      }),
+    );
+
+  it("the time limit is known by its class, and only by it", async () => {
+    expect(await failing(new RenderTimeoutError(120_000))).toEqual({
+      ok: false,
+      kind: "timeout",
+      message:
+        "This book took longer than 120 seconds to print, the most one conversion may take, so nothing was converted. Split it into parts with an e-book editor and convert each one.",
+    });
+    expect(
+      await failing(new Error("Chromium HTML rendering failed: timed out")),
+    ).toMatchObject({ kind: "failed" });
+  });
+
+  it("the memory limit is the book's too", async () => {
+    expect(await failing(new RenderMemoryError(1))).toMatchObject({
+      kind: "timeout",
+      message: expect.stringMatching(/^This book needed more memory/),
+    });
   });
 });

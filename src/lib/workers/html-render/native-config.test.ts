@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   HTML_RENDER_DEFAULT_MAX_INPUT_BYTES,
+  HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES,
   resolveNativeHtmlRenderConfig,
 } from "./native-config";
 
@@ -42,6 +43,18 @@ describe("resolveNativeHtmlRenderConfig", () => {
       maxOutputBytes: 67_890,
       tmpDir: "/tmp/pdfxyz",
     });
+  });
+
+  it("always has a limit on memory: the operator's number, or the default", () => {
+    const at = (value?: string) =>
+      resolveNativeHtmlRenderConfig({
+        PDFXYZ_HTML_RENDER_MAX_MEMORY_BYTES: value,
+      }).maxMemoryBytes;
+    expect(at("123456")).toBe(123_456);
+    for (const value of [undefined, "", "0", "-1", "off", "Infinity", "1.5"])
+      expect(at(value), String(value)).toBe(
+        HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES,
+      );
   });
 
   /**

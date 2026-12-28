@@ -19,10 +19,12 @@ import {
   type EpubRenderOptions,
 } from "@/lib/jobs/epub-render-options";
 import { planPrint, PRINT_TO_PDF_OPTIONS } from "../html-render/print-params";
-import type {
-  ChromiumPackageRunner,
-  PackageDocument,
+import {
+  RenderTimeoutError,
+  type ChromiumPackageRunner,
+  type PackageDocument,
 } from "../html-render/engine";
+import { RenderMemoryError } from "../html-render/memory-watch";
 import { HTML_DOCUMENT_URL } from "../html-render/document-url";
 import {
   EPUB_MAX_ENTRIES,
@@ -58,7 +60,7 @@ export interface EpubRenderDeps {
     parts: Uint8Array[],
     signal?: AbortSignal,
   ) => Promise<JoinedBook>;
-  limits?: { maxInputBytes?: number; timeoutMs?: number };
+  limits?: { maxInputBytes?: number };
 }
 
 export interface EpubRenderResultMeta {
@@ -191,7 +193,7 @@ export function bookDocuments(
 
 /**
  * Run EPUB to PDF. Every refusal is decided before Chromium starts, except a
- * timeout and a crash.
+ * time or memory limit and a crash.
  */
 export async function runEpubToPdf(
   input: Uint8Array,
@@ -244,14 +246,19 @@ export async function runEpubToPdf(
     );
   } catch (error) {
     rethrowIfAttemptAbort(error);
-    if (error instanceof Error && /timed out/i.test(error.message)) {
-      const seconds = Math.round((deps.limits?.timeoutMs ?? 0) / 1000);
+    if (error instanceof RenderTimeoutError)
       return {
         ok: false,
         kind: "timeout",
-        message: `This book took longer than ${seconds > 0 ? `${seconds} seconds` : "the time limit"} to print, the most one conversion may take, so nothing was converted. Split it into parts with an e-book editor and convert each one.`,
+        message: `This book took longer than ${Math.round(error.timeoutMs / 1000)} seconds to print, the most one conversion may take, so nothing was converted. Split it into parts with an e-book editor and convert each one.`,
       };
-    }
+    if (error instanceof RenderMemoryError)
+      return {
+        ok: false,
+        kind: "timeout",
+        message:
+          "This book needed more memory to print than our server gives one file, so nothing was converted, and trying again would need just as much. Split it into parts with an e-book editor and convert each one.",
+      };
     return {
       ok: false,
       kind: "failed",
