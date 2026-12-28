@@ -458,12 +458,25 @@ describe("every runner that refuses a restricted PDF offers the owner password, 
       "remove-pages",
       "rotate-pdf",
       "split-pdf",
+      "split-pdf-pages-in-half",
     ]);
     // The field's own list of tools is the offering set minus Grayscale,
     // whose field came first (`grayscale-password.tsx`, the same form).
-    expect([...OWNER_PASSWORD_TOOLS].sort()).toEqual(
-      offering.filter((s) => s !== "grayscale-pdf"),
+    // The picture tools (2026-12-28) open a restricted file, and offer the
+    // field for one that needs a password to open.
+    const pictures = OWNER_PASSWORD_TOOLS.filter(
+      (s) => restrictedFileMeets(s) === "opens",
     );
+    expect([...pictures].sort()).toEqual([
+      "pdf-to-jpg",
+      "pdf-to-png",
+      "pdf-to-tiff",
+    ]);
+    for (const slug of pictures)
+      expect(OFFERS_FIELD.test(runnerSource(slug)!), slug).toBe(true);
+    expect(
+      OWNER_PASSWORD_TOOLS.filter((s) => !pictures.includes(s)).sort(),
+    ).toEqual(offering.filter((s) => s !== "grayscale-pdf"));
     for (const { why } of OWNER_PASSWORD_LEFT_OUT)
       expect(why.length).toBeGreaterThan(40);
   });

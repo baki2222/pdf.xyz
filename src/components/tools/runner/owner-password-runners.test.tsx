@@ -17,12 +17,15 @@ import { whereFor } from "@/lib/pdf/remedies";
 import {
   OWNER_PASSWORD_BUTTON,
   OWNER_PASSWORD_LABEL,
+  PDF_PASSWORD_BUTTON,
+  PDF_PASSWORD_LABEL,
   type OwnerPasswordTool,
 } from "@/lib/pdf/owner-password-copy";
 import {
   AES256_BOTH_PASSWORDS_FIXTURE,
   AES256_NO_GRANT_FIXTURE,
   FIXTURE_OPEN_PASSWORD,
+  OPEN_PASSWORD_FIXTURE,
   NO_ASSEMBLE_COPY_FIXTURE,
   OPEN_PASSWORD_RESTRICTED_FIXTURE,
   RESTRICTED_FIXTURE_DIR,
@@ -40,6 +43,7 @@ import {
   OWNER_PASSWORD_HINT,
   OWNER_WRONG_PASSWORD,
   PASSWORD_OPENED_NOTE,
+  PDF_WRONG_PASSWORD,
   ownerRefusalMessage,
   ownerWithheldMessage,
 } from "./owner-password";
@@ -219,6 +223,8 @@ const MORE_NEW_FILE_TOOLS = [
   "organize-pages",
   "n-up-pdf",
   "booklet-pdf",
+  // Finding pictures-6, the same day.
+  "split-pdf-pages-in-half",
 ] as const;
 
 /** Each one's own work on the two-page file, and what it saves. */
@@ -257,6 +263,11 @@ const WORK: Record<
     work: () => run(/^create booklet$/i),
     saves: /^download pdf$/i,
     pages: 2,
+  },
+  "split-pdf-pages-in-half": {
+    work: () => run(/^split pages$/i),
+    saves: /^download split pdf$/i,
+    pages: 4,
   },
 };
 
@@ -443,6 +454,84 @@ describe("the owner password, typed under a restricted file's refusal", () => {
         ),
       ).not.toBeNull();
     }, 60_000);
+
+  /**
+   * The picture tools (finding pictures-6, 2026-12-28). They draw a file that
+   * only restricts printing or copying with no password at all, so the one
+   * they stop is the one that needs a password to open. Its pictures are
+   * drawn and read back in e2e/owner-password.spec.ts: jsdom has no canvas.
+   */
+  describe.each(["pdf-to-jpg", "pdf-to-png", "pdf-to-tiff"] as const)(
+    "%s",
+    (slug) => {
+      const passwordField = async (file: string) => {
+        const { container } = render(
+          <Router>
+            <ToolRunner kind={getRunnerKind(slug)!} slug={slug} />
+          </Router>,
+        );
+        await runnerMounted(container);
+        fireEvent.change(container.querySelector('input[type="file"]')!, {
+          target: { files: [pdfFile(readRestrictedFixture(file), "a.pdf")] },
+        });
+        return screen.findByLabelText(PDF_PASSWORD_LABEL, undefined, {
+          timeout: 15_000,
+        });
+      };
+      const type = async (field: HTMLElement, password: string) => {
+        fireEvent.change(field, { target: { value: password } });
+        fireEvent.click(
+          screen.getByRole("button", { name: PDF_PASSWORD_BUTTON }),
+        );
+        expect((field as HTMLInputElement).value).toBe("");
+      };
+      const pageReady = () =>
+        screen.findByRole(
+          "button",
+          { name: /^(?:convert|render) 2 pages$/i },
+          { timeout: 15_000 },
+        );
+
+      it("the password that opens the PDF opens it here", async () => {
+        const field = await passwordField(OPEN_PASSWORD_FIXTURE.file);
+        await type(field, "not-the-password");
+        await screen.findByText(PDF_WRONG_PASSWORD, undefined, {
+          timeout: 15_000,
+        });
+        expect(
+          screen.queryByRole("button", {
+            name: /^(?:convert|render) 2 pages$/i,
+          }),
+        ).toBeNull();
+        await type(field, FIXTURE_OPEN_PASSWORD);
+        await screen.findByText(PASSWORD_OPENED_NOTE[slug], undefined, {
+          timeout: 15_000,
+        });
+        await pageReady();
+      }, 60_000);
+
+      it("its author's restrictions need the owner password, as everywhere", async () => {
+        const fixture = AES256_BOTH_PASSWORDS_FIXTURE;
+        const field = await passwordField(fixture.file);
+        await type(field, FIXTURE_OPEN_PASSWORD);
+        await screen.findByText(
+          /That password opens this PDF, but it is not the owner password/,
+          undefined,
+          { timeout: 15_000 },
+        );
+        expect(
+          screen.queryByRole("button", {
+            name: /^(?:convert|render) 2 pages$/i,
+          }),
+        ).toBeNull();
+        await type(field, fixture.owner);
+        await screen.findByText(OWNER_OPENED_NOTE[slug], undefined, {
+          timeout: 15_000,
+        });
+        await pageReady();
+      }, 60_000);
+    },
+  );
 
   it("the withheld message keeps labels that hold their own 'and' or 'or' apart", () => {
     const words = ownerWithheldMessage({

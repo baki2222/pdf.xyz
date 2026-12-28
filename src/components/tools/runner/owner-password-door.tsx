@@ -8,8 +8,9 @@ import { lazyPart } from "../lazy-part";
 
 /**
  * The owner-password field for a single-file runner whose output is a new
- * file (2026-12-28, finding organize-4), in one place: Split PDF, Organize
- * Pages, Multiple Pages per Sheet and PDF Booklet Maker. It is the wiring
+ * file, in one place (2026-12-28): Split PDF, Organize Pages, Multiple Pages
+ * per Sheet, PDF Booklet Maker (organize-4), Split PDF Pages in Half, PDF to
+ * JPG, PDF to PNG and PDF to TIFF (pictures-6). It is the wiring
  * Extract Pages and Delete Pages carry in their own runner.
  *
  * The rule is `openForCopy`, with no grant: the owner password opens the
@@ -31,11 +32,14 @@ const OwnedPdf = dynamic(
 export function OwnerPasswordDoor({
   tool,
   toolName,
+  writesPdf,
   editor,
   children,
 }: {
   tool: OwnerPasswordTool;
   toolName: string;
+  /** False for the tools that draw pictures: no copy to warn a signer about. */
+  writesPdf?: boolean;
   /** The tool on a file: one that opened by itself, or by its password. */
   editor: (pdf: LoadedPdf, reset: () => void) => ReactNode;
   /** The runner's `SinglePdfRunner`, given what to draw under a refusal. */
@@ -51,6 +55,7 @@ export function OwnerPasswordDoor({
         pdf={owned}
         tool={tool}
         toolName={toolName}
+        writesPdf={writesPdf}
         onReset={() => setOwned(null)}
       >
         {editor(owned, () => setOwned(null))}

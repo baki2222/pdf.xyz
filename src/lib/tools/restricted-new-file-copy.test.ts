@@ -9,7 +9,7 @@ import {
 import { OWNER_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
 import { openForCopy } from "@/lib/pdf/security/open-with-password";
 import { getToolBySlug } from "./index";
-import { pageFaq } from "./page-copy";
+import { pageFaq, pageIntro } from "./page-copy";
 
 /**
  * Merge PDF and Extract Pages on a PDF that opens without a password but
@@ -66,9 +66,14 @@ describe("a restricted PDF in a tool whose output is a new file", () => {
     "organize-pages",
     "n-up-pdf",
     "booklet-pdf",
+    "split-pdf-pages-in-half",
   ]) {
     it(`${slug}: the page says why, names the owner password, and says where to type it`, () => {
-      const answers = pageFaq(getToolBySlug(slug)!).map((f) => f.answer);
+      const tool = getToolBySlug(slug)!;
+      const answers = [
+        ...pageFaq(tool).map((f) => f.answer),
+        ...pageIntro(tool),
+      ];
       const why = answers.find((a) =>
         /new file that can't carry its author's encryption/.test(a),
       );

@@ -11,6 +11,8 @@ import { buttonVariants } from "@/components/ui/button";
 import {
   OWNER_PASSWORD_BUTTON,
   OWNER_PASSWORD_LABEL,
+  PDF_PASSWORD_BUTTON,
+  PDF_PASSWORD_LABEL,
   type OwnerPasswordTool,
 } from "@/lib/pdf/owner-password-copy";
 import {
@@ -27,7 +29,8 @@ import type { OwnerOpened } from "./owner-unlock";
  * (competitor-audit backlog #11). Until 2026-11-17 each of them sent the
  * file to Unlock PDF — an upload — for a password the browser can check.
  * Since 2026-12-28 also in the tools of `./owner-password-door`, whose output
- * is a new file too (finding organize-4).
+ * is a new file too (finding organize-4), and in the tools that draw
+ * pictures of the pages, whose field asks for the PDF's password (pictures-6).
  *
  * THE RULE (owner decision): only the OWNER password lifts the author's
  * restrictions. The open password, or no password, never produces a copy
@@ -52,6 +55,14 @@ import type { OwnerOpened } from "./owner-unlock";
 const CHECKED =
   "The password is checked here in your browser and never uploaded.";
 
+/** The tools that draw pictures of the pages: any password that opens it. */
+const PICTURES_HINT = `Type the password that opens this PDF, or its owner password if its author restricted it. The PDF itself is not changed. ${CHECKED}`;
+const DRAWS_PICTURES: ReadonlySet<OwnerPasswordTool> = new Set([
+  "pdf-to-jpg",
+  "pdf-to-png",
+  "pdf-to-tiff",
+]);
+
 export const OWNER_PASSWORD_HINT: Record<OwnerPasswordTool, string> = {
   "merge-pdf": `Type the owner password that set this PDF's restrictions and it joins the merge. The merged PDF has no password or restrictions. ${CHECKED}`,
   "extract-pages": `Type the owner password that set this PDF's restrictions and its pages can be extracted here. The new PDF has no password or restrictions. ${CHECKED}`,
@@ -61,12 +72,20 @@ export const OWNER_PASSWORD_HINT: Record<OwnerPasswordTool, string> = {
   "split-pdf": `Type the owner password that set this PDF's restrictions and it can be split here. The new files have no password or restrictions. ${CHECKED}`,
   "organize-pages": `Type the owner password that set this PDF's restrictions and its pages can be organized here. The new PDF has no password or restrictions. ${CHECKED}`,
   "n-up-pdf": `Type the owner password that set this PDF's restrictions and its pages can be put on sheets here. The new PDF has no password or restrictions. ${CHECKED}`,
+  "split-pdf-pages-in-half": `Type the owner password that set this PDF's restrictions and its pages can be split in half here. The new PDF has no password or restrictions. ${CHECKED}`,
+  "pdf-to-jpg": PICTURES_HINT,
+  "pdf-to-png": PICTURES_HINT,
+  "pdf-to-tiff": PICTURES_HINT,
   "booklet-pdf": `Type the owner password that set this PDF's restrictions and it can be made into a booklet here. The new PDF has no password or restrictions. ${CHECKED}`,
 };
 
 /** Neither the owner password nor one that opens the file. */
 export const OWNER_WRONG_PASSWORD =
   "That password is not this PDF's owner password. Nothing was changed.";
+
+/** The picture tools: it opens nothing, whoever's it was meant to be. */
+export const PDF_WRONG_PASSWORD =
+  "That password doesn't open this PDF. Nothing was changed.";
 
 /** A password that opens the file, but not the owner's, of a restricted file. */
 export function ownerWithheldMessage(permissions: PdfPermissions): string {
@@ -89,6 +108,10 @@ const OPENED_TAIL: Record<OwnerPasswordTool, string> = {
   "organize-pages": "The new PDF has no password or restrictions.",
   "n-up-pdf": "The new PDF has no password or restrictions.",
   "booklet-pdf": "The new PDF has no password or restrictions.",
+  "split-pdf-pages-in-half": "The new PDF has no password or restrictions.",
+  "pdf-to-jpg": "The PDF itself is not changed.",
+  "pdf-to-png": "The PDF itself is not changed.",
+  "pdf-to-tiff": "The PDF itself is not changed.",
 };
 
 function openedNote(tool: OwnerPasswordTool, how: string): string {
@@ -131,6 +154,10 @@ const OPEN_PASSWORD_SERVES: Record<OwnerPasswordTool, string> = {
   "organize-pages": "If its author set no restrictions",
   "n-up-pdf": "If its author set no restrictions",
   "booklet-pdf": "If its author set no restrictions",
+  "split-pdf-pages-in-half": "If its author set no restrictions",
+  "pdf-to-jpg": "If its author set no restrictions",
+  "pdf-to-png": "If its author set no restrictions",
+  "pdf-to-tiff": "If its author set no restrictions",
 };
 
 /**
@@ -146,6 +173,8 @@ export function ownerRefusalMessage(
   verdict: EncryptionVerdict | null | undefined,
   subject = "This PDF",
 ): string {
+  if (verdict === "needs-password" && DRAWS_PICTURES.has(tool))
+    return `${subject} is password-protected. Type its password below to use it here. If its author restricted it, only the owner password works. Or remove the password with Unlock PDF.`;
   if (verdict === "needs-password")
     return `${subject} is password-protected. Type its owner password below to use it here. ${OPEN_PASSWORD_SERVES[tool]}, the password that opens it works too. Or remove the password with Unlock PDF.`;
   if (verdict === "opens-without-password")
@@ -170,6 +199,7 @@ export function OwnerPasswordField({
    */
   onOpened: (opened: OwnerOpened, shown: FieldShown) => Promise<void>;
 }) {
+  const pictures = DRAWS_PICTURES.has(tool);
   const check = async (
     typed: string,
     shown: FieldShown,
@@ -185,7 +215,9 @@ export function OwnerPasswordField({
         return null;
       }
       return result.kind === "wrong-password"
-        ? OWNER_WRONG_PASSWORD
+        ? pictures
+          ? PDF_WRONG_PASSWORD
+          : OWNER_WRONG_PASSWORD
         : result.kind === "withheld"
           ? ownerWithheldMessage(result.permissions)
           : OWNER_UNSUPPORTED;
@@ -195,9 +227,9 @@ export function OwnerPasswordField({
   };
   return (
     <PasswordField
-      label={OWNER_PASSWORD_LABEL}
+      label={pictures ? PDF_PASSWORD_LABEL : OWNER_PASSWORD_LABEL}
       hint={OWNER_PASSWORD_HINT[tool]}
-      button={OWNER_PASSWORD_BUTTON}
+      button={pictures ? PDF_PASSWORD_BUTTON : OWNER_PASSWORD_BUTTON}
       check={check}
       marker="data-owner-password"
     />

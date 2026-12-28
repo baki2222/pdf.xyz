@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { OWNER_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
 import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
 import { SETTINGS_BATCH_TOOLS, batchLimitsSentence } from "@/lib/batch/tools";
 import { MIN_CROP_DIMENSION } from "@/lib/pdf/page-geometry";
@@ -47,7 +48,7 @@ const content: ToolContent = {
 
   intro: [
     "Split PDF Pages in Half turns each page of a PDF into two pages. The usual case is a book or magazine scanned open on a flatbed, where every page of the PDF holds two facing pages side by side: after the split, each facing page is a page of its own, in reading order, ready for a phone, an e-reader or a printer. The cut goes down each page, or across it for a spread laid out one above the other, in the middle or wherever you set it.",
-    `It runs in your browser with pdf-lib: the PDF is read on your device and not uploaded to pdf.xyz. The size check comes first, so a file over ${ceilingMb} MB is refused without being read. Encrypted PDFs are refused when they are opened, including a file that shows its pages without a password but restricts printing or editing, so remove the protection first.`,
+    `It runs in your browser with pdf-lib: the PDF is read on your device and not uploaded to pdf.xyz. The size check comes first, so a file over ${ceilingMb} MB is refused without being read. An encrypted PDF is stopped as it opens, and that includes a file that shows its pages without a password but restricts printing or editing. The ${OWNER_PASSWORD_LABEL} field under the message takes its owner (permissions) password, checked in your browser and never uploaded. The split PDF is a new file that can't carry its author's encryption, so it has no password or restrictions, and the password that only opens the PDF is enough only when its author set no restrictions.`,
     "Each half is cut from the page as your viewer shows it: the visible area, after any crop the file already has, and after any rotation setting. So on a spread that is stored upright and turned for display, Left page first still gives you the half you see on the left. The halves are made the way Crop PDF crops: each new page is a copy of the original with its crop box, the area a viewer shows, set to one half. Nothing is redrawn, so text stays sharp and selectable and pictures are not re-compressed.",
   ],
 
