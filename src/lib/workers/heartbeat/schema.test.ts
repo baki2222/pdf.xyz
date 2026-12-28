@@ -76,6 +76,7 @@ const CAPS: HeartbeatCapabilities = {
   htmlPrintWait: true,
   bankStatement: true,
   pdfToSvg: true,
+  svgToPdf: true,
 };
 
 describe("coarseRelease", () => {
@@ -186,6 +187,7 @@ describe("buildHeartbeat / serialize / parse", () => {
       htmlPrintWait: false,
       bankStatement: false,
       pdfToSvg: false,
+      svgToPdf: false,
     });
     expect(JSON.stringify(hb)).not.toContain("evil.example.com");
     expect(JSON.stringify(hb)).not.toContain("secretEndpoint");
@@ -380,6 +382,7 @@ describe("buildHeartbeat / serialize / parse", () => {
         htmlPrintWait: false,
         bankStatement: false,
         pdfToSvg: false,
+        svgToPdf: false,
       },
       at: 1234,
     });

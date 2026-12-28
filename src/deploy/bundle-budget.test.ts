@@ -855,7 +855,10 @@ const BUDGETS = [
     // RAISED the same day by 0.19 KB, FOR THE OWNER TO CONFIRM, for one new
     // tool, PDF to SVG, by the same rows as the two above: 237,768 ->
     // 237,960 B. The three tools of the day take 0.3 KB together.
-    gzKb: withNext1645(229.2 + 0.11 + 0.19, "workspace.html"),
+    // RAISED on 2026-12-27 by 0.21 KB, FOR THE OWNER TO CONFIRM, for one new
+    // tool, SVG to PDF, by the same rows: 237,978 -> 238,185 B, both built on
+    // one machine. SVG is also a file the page now recognises.
+    gzKb: withNext1645(229.2 + 0.11 + 0.19 + 0.21, "workspace.html"),
   },
   // ADDED 2026-10-23. The status page had no row, and that is how it carried
   // pdf-lib and the tool catalogue unnoticed: 1,193 KB raw / 418.5 KB gz on

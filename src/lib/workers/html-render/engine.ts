@@ -22,6 +22,7 @@ import {
   type HtmlZipRefusal,
 } from "./zip-site";
 import { htmlDocumentContentType } from "./charset";
+import { RenderMemoryError } from "./memory-watch";
 
 export type { HtmlSite, HtmlZipRefusal };
 
@@ -111,6 +112,15 @@ export function renderOutputTooLargeMessage(
 export function renderTimeoutMessage(timeoutMs: number, zip: boolean): string {
   return `This ${zip ? "ZIP's page" : "HTML file"} was still loading or running script after ${Math.round(timeoutMs / 1000)} seconds, the most HTML to PDF gives one page, so nothing was converted and it is not tried again. Remove scripts or content that never finish, and try again.`;
 }
+
+/** What the user reads when an uploaded page needs more memory than one job may have. */
+export function renderMemoryMessage(zip: boolean): string {
+  return `This ${zip ? "ZIP's page" : "HTML file"} needed more memory to print than HTML to PDF gives one page, so nothing was converted and it is not tried again. Split it into smaller pages, or take part of it out, and try again.`;
+}
+
+/** The same for a webpage, which its visitor cannot change. */
+export const WEBPAGE_MEMORY_MESSAGE =
+  "This webpage needed more memory to print than Webpage to PDF gives one page, so nothing was converted and it is not tried again. If the site has a shorter or a print version of the page, try that address.";
 
 /** The sentence the user reads for each failure. The one place it is written. */
 export function webpageFetchMessage(failure: WebpageFetchFailure): string {
@@ -235,7 +245,10 @@ export type HtmlRenderRun =
       message: string;
     }
   | { ok: false; kind: "failed"; message: string }
-  /** An uploaded page past the time budget or the output limit: final, never retried. */
+  /**
+   * An uploaded page past the time budget or the output limit, or any page
+   * past the memory limit: final, never retried.
+   */
   | { ok: false; kind: "over_budget"; message: string }
   | {
       ok: false;
@@ -342,6 +355,12 @@ export async function runHtmlToPdf(
           site !== undefined,
         ),
       };
+    if (error instanceof RenderMemoryError)
+      return {
+        ok: false,
+        kind: "over_budget",
+        message: renderMemoryMessage(site !== undefined),
+      };
     return {
       ok: false,
       kind: "failed",
@@ -412,6 +431,15 @@ export async function runWebpageToPdf(
         failure: error.failure,
         retryable: isRetryableWebpageFetch(error.failure),
         message: webpageFetchMessage(error.failure),
+      };
+    // Final, unlike this tool's time limit: a slow answer can be the site's
+    // bad moment, but a page this large is this large again, and each attempt
+    // would hold the most memory a job may have.
+    if (error instanceof RenderMemoryError)
+      return {
+        ok: false,
+        kind: "over_budget",
+        message: WEBPAGE_MEMORY_MESSAGE,
       };
     return {
       ok: false,

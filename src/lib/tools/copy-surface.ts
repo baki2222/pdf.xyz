@@ -693,6 +693,16 @@ export function copyFiles(): string[] {
     path.join(ROOT, "src", "lib", "jobs", "pdf-to-svg-options.ts"),
     path.join(ROOT, "src", "lib", "workers", "pdf-to-svg", "engine.ts"),
     path.join(ROOT, "src", "lib", "workers", "processor", "pdf-to-svg.ts"),
+    // SVG to PDF (2026-12-27): the page choices, the engine's refusals and
+    // its processor's sentence.
+    path.join(ROOT, "src", "lib", "jobs", "svg-to-pdf-options.ts"),
+    path.join(ROOT, "src", "lib", "workers", "svg-to-pdf", "engine.ts"),
+    path.join(ROOT, "src", "lib", "workers", "processor", "svg-to-pdf.ts"),
+    path.join(ROOT, "src", "lib", "workers", "svg-to-pdf-client.ts"),
+    // No visitor reads these two (the code run in the browser's page, the
+    // proof's verdict lines); the record outside the walk may not grow.
+    path.join(ROOT, "src", "lib", "workers", "svg-to-pdf", "page-script.ts"),
+    path.join(ROOT, "src", "lib", "workers", "svg-to-pdf", "image-proof.ts"),
     // The sentence an upload that did not reach storage ends with
     // (2026-10-29): the kind, the HTTP status and the next step. New phrase
     // code beside the upload engine, so walked, like read-error.ts.

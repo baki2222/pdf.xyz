@@ -123,6 +123,7 @@ function processorClaimedSlugs(): Set<string> {
     officeConversion: {},
     pdfOfficeExport: {},
     pdfToSvg: {},
+    svgToPdf: {},
     tableExtract: {},
     requestSignatures: {},
     summarize: {},

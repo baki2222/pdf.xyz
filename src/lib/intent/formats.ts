@@ -59,6 +59,7 @@ export const FORMATS = [
   "GIF",
   "BMP",
   "TIFF",
+  "SVG",
   "HTML",
   "EPUB",
   "MD",
@@ -80,7 +81,8 @@ export type Format = (typeof FORMATS)[number];
  * (`pdf/tiff.ts`); "No tool here opens TIFF images." went with it. EPUB
  * followed on 2026-11-06, when EPUB to PDF began printing books on the
  * worker (`workers/epub`, which checks the bytes first), and "No tool here
- * opens EPUB e-books." went with it.
+ * opens EPUB e-books." went with it. SVG followed on 2026-12-27, when SVG to
+ * PDF began printing drawings on the worker.
  *
  * ZIP stays here, recognised, with a different answer: since 2026-11-14 HTML
  * to PDF's picker takes a ZIP of a web page whenever the running worker
@@ -89,13 +91,7 @@ export type Format = (typeof FORMATS)[number];
  * reads every picker's accept — the catalogue's AND the lists written in
  * components — and holds that pairing both ways.
  */
-export const UNSUPPORTED_FORMATS = [
-  "HEIC",
-  "HEIF",
-  "SVG",
-  "AVIF",
-  "ZIP",
-] as const;
+export const UNSUPPORTED_FORMATS = ["HEIC", "HEIF", "AVIF", "ZIP"] as const;
 export type UnsupportedFormat = (typeof UNSUPPORTED_FORMATS)[number];
 
 export type FileFormat = Format | UnsupportedFormat;
@@ -111,7 +107,6 @@ export const UNSUPPORTED_SIGNS: Record<
 > = {
   HEIC: { extensions: ["heic"], mimes: ["image/heic", "image/heic-sequence"] },
   HEIF: { extensions: ["heif"], mimes: ["image/heif", "image/heif-sequence"] },
-  SVG: { extensions: ["svg"], mimes: ["image/svg+xml"] },
   AVIF: { extensions: ["avif"], mimes: ["image/avif"] },
   ZIP: {
     extensions: ["zip"],

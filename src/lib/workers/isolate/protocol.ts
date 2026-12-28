@@ -13,8 +13,8 @@
  * and labels of the boxes a signature request adds, the title, author,
  * subject and keywords the uploaded PDF carried, a book's title, author,
  * subject and contents, and the title of a translated PDF, which is the
- * uploaded file's name. PDF to SVG names its files after the upload too, and
- * is told the pages as they were typed. Each has its own typed field below. Coming back,
+ * uploaded file's name. SVG to PDF writes that title too. PDF to SVG names its
+ * files after the upload, and is told the pages as they were typed. Each has its own typed field below. Coming back,
  * {@link Refused} is a sentence an engine wrote for the visitor.
  *
  * The parent treats every line as untrusted: a child that is misbehaving is
@@ -26,6 +26,7 @@ import type { PdfAExpectedId } from "../pdf-archive/pdfa-markers";
 import type { PdfOfficeExportTool } from "../pdf-office-export/engine";
 import type { PdfToSvgRequest } from "../pdf-to-svg/engine";
 import type { PlacedField } from "../request-signatures/engine";
+import type { JoinDrawings } from "../svg-to-pdf/join";
 import type { TranslationStamp } from "../translate/pdf-render";
 import type { Preload } from "./limits";
 
@@ -85,6 +86,8 @@ export type IsolatedRequest =
   | { task: "repair-pictures"; args: Record<string, never> }
   /** Every input is a chapter, in the book's order. */
   | { task: "epub-join"; args: { book: JoinBook; chapters: number } }
+  /** Every input is one printed drawing, in the order of the files. */
+  | { task: "svg-join"; args: JoinDrawings }
   | { task: "translate-stamp"; args: { stamp: TranslationStamp } }
   /** The start-up proof: a loop that never yields. */
   | { task: "probe-spin"; args: Record<string, never> }

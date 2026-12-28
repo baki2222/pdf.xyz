@@ -103,6 +103,7 @@ import {
 import {
   isolatedPdfOfficeExportDeps,
   isolatedPdfToSvgDeps,
+  isolatedSvgToPdfDeps,
   isolatedTableExtractDeps,
 } from "@/lib/workers/isolate/deps";
 import { provesIndicWords } from "../pdf-text/whole-words-capability";
@@ -112,6 +113,7 @@ import {
 } from "../table-extract/right-to-left-capability";
 import { provesBankStatement } from "@/lib/workers/table-extract/statement-capability";
 import { provesPdfToSvg } from "@/lib/workers/pdf-to-svg/capability";
+import { provesSvgToPdf } from "@/lib/workers/svg-to-pdf/capability";
 import { provesIsolatedReading } from "@/lib/workers/isolate/capability";
 import { provesIsolatedEditing } from "@/lib/workers/isolate/editing-capability";
 import { provesPptShowAndTemplateInputs } from "@/lib/workers/office-conversion/slide-inputs-capability";
@@ -288,6 +290,12 @@ export const PROVED_CAPABILITIES = defineProvers({
   // executor on the image's own mutool, in the child a job gets.
   pdfToSvg: {
     prove: (env) => provesPdfToSvg(isolatedPdfToSvgDeps(env), env),
+    parse: bool,
+  },
+  // Audit catalogue-missing-tools#10: one drawing as a PDF, through the
+  // executor on the image's own Chromium, joined in the child a job gets.
+  svgToPdf: {
+    prove: (env) => provesSvgToPdf(isolatedSvgToPdfDeps(env), env),
     parse: bool,
   },
   // Audit wave 2 pdf-to-pdfa#3: one real PDF/A job with this image's own

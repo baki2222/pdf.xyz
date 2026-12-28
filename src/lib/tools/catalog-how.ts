@@ -91,6 +91,11 @@ export const TOOL_HOW: Readonly<Record<string, readonly string[]>> = {
     "Select Convert to PDF — Chromium prints every chapter, in reading order, on a secure server that deletes the input when the job finishes.",
     `Download the PDF — the link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes.`,
   ],
+  "svg-to-pdf": [
+    "Add up to 20 .svg or .svgz files and put them in order. They are uploaded over an encrypted connection when you press the button.",
+    "Press Convert to PDF. Chromium prints each drawing on a page of its own size, on a secure server that deletes the files when the job finishes.",
+    `Download the PDF. The link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes.`,
+  ],
   "webpage-to-pdf": [
     "Paste a public http(s) URL, or a list of them, one per line.",
     "Select Render PDF — Chromium captures the page on a secure server.",

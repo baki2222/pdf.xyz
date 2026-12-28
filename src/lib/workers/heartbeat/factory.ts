@@ -594,6 +594,8 @@ export const WORKER_PANEL_FLAGS = [
   "bankStatement",
   // Audit catalogue-missing-tools#4: PDF to SVG, and the job route's gate.
   "pdfToSvg",
+  // Audit catalogue-missing-tools#10: SVG to PDF, and the job route's gate.
+  "svgToPdf",
   "pdfaUnicodeDocInfo",
   "sheetPageSetupAnyFormat",
   // Audit wave 2 powerpoint-to-pdf#3: the Office panel's two PowerPoint boxes.

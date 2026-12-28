@@ -211,6 +211,14 @@ const TASKS: Required<IsolatedTasks> = {
     );
     return { value, output: bytes };
   },
+  "svg-join": async (input, job) => {
+    const { joinDrawings } = await import("../svg-to-pdf/join");
+    const { bytes, ...value } = await joinDrawings(
+      job,
+      job.pages.map((_, n) => input(n)),
+    );
+    return { value, output: bytes };
+  },
   "translate-stamp": async (input, { stamp }) => {
     const { stampTranslation } = await import("../translate/pdf-render");
     const { bytes, ...value } = await stampTranslation(input(), stamp);

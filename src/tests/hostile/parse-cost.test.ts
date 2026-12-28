@@ -35,6 +35,9 @@ const NOT_RUN_HERE: Readonly<Record<string, string>> = {
     "reads the workbook our own start-up proof made",
   // Its `indexOf` runs over one row's few columns.
   "src/lib/workers/table-extract/statement.ts": PDF,
+  // Its text is sent to the page; nothing of it runs in our own process.
+  "src/lib/workers/svg-to-pdf/page-script.ts":
+    "reads the drawing inside the browser, within the job's time limit",
   // Each turns one Arabic digit at a time into ours.
   "src/lib/workers/ooxml/sheet-cells.ts": PDF,
   "src/lib/workers/pdf-office-export/docx-run-style.ts": PDF,

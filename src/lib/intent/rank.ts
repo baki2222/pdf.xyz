@@ -79,6 +79,7 @@ const CONVERTERS: Readonly<Record<string, number>> = {
   "text-to-pdf": 80,
   "html-to-pdf": 80,
   "epub-to-pdf": 80,
+  "svg-to-pdf": 80,
 };
 /** JPG to PDF when any JPG is among the images, otherwise PNG to PDF. */
 const IMAGES_TO_PDF = 90;
@@ -413,7 +414,12 @@ export function rankForFiles<T extends ToolIndexEntry>(
     // but photos with no PDF are Image to PDF's job: one photo has nothing
     // to join, and a photo over Image to PDF's own limit is refused when
     // Merge turns it into a page, whatever Merge's file ceiling says.
-    if (tool.handoffMode === "collect" && !within.some(isPdf)) continue;
+    if (
+      tool.handoffMode === "collect" &&
+      toolAcceptsFormat(tool.accept, "PDF") &&
+      !within.some(isPdf)
+    )
+      continue;
 
     const reasons = within.map((f) => blockFor(tool, f));
     const open = within.filter((_, i) => reasons[i] === null);

@@ -192,34 +192,35 @@ describe("unsupported formats", () => {
     expect(search(index, "merge pdf").unsupported).toBeNull();
   });
 
+  // Its format was SVG until 2026-12-27, when SVG to PDF began opening one.
   it("not when the query asks to make it, and a tool does", () => {
-    const index = buildIndex([...DOCS, doc("svg", "PDF to SVG")]);
+    const index = buildIndex([...DOCS, doc("avif", "PDF to AVIF")]);
     const answer = (query: string) => search(index, query).unsupported;
     for (const make of [
-      "svg",
-      "SVG",
-      "pdf to svg",
-      "pdf svg",
-      "convert pdf to svg",
-      "convert pdf svg",
-      "save a pdf as svg",
-      "turn pdf into an svg",
-      "svg cut file",
+      "avif",
+      "AVIF",
+      "pdf to avif",
+      "pdf avif",
+      "convert pdf to avif",
+      "convert pdf avif",
+      "save a pdf as avif",
+      "turn pdf into an avif",
+      "avif cut file",
     ]) {
       expect(answer(make), make).toBeNull();
       // The control: with no such tool the same words are answered.
-      expect(search(buildIndex(DOCS), make).unsupported, make).toBe("SVG");
+      expect(search(buildIndex(DOCS), make).unsupported, make).toBe("AVIF");
     }
     // The visitor has one.
     for (const have of [
-      "svg to pdf",
-      "svg pdf",
-      "svg to png",
-      "convert svg to pdf",
-      "convert svg",
-      "open svg file",
+      "avif to pdf",
+      "avif pdf",
+      "avif to png",
+      "convert avif to pdf",
+      "convert avif",
+      "open avif file",
     ])
-      expect(answer(have), have).toBe("SVG");
+      expect(answer(have), have).toBe("AVIF");
     // Nothing makes a HEIC photo, whatever is asked.
     expect(answer("pdf to heic")).toBe("HEIC");
   });

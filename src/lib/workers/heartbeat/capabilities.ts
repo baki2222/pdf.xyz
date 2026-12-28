@@ -112,5 +112,6 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     htmlPrintWait: false,
     bankStatement: false,
     pdfToSvg: false,
+    svgToPdf: false,
   };
 }

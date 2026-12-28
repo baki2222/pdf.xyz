@@ -1198,8 +1198,15 @@ describe("no tool page loads a table of every tool", () => {
  * eight counted chunks read 36,239 B on this machine (fresh .next,
  * E:/pdf.xyz-worktrees/w11-svg). The new bound leaves 61 B over this reading.
  * Not measured on CI.
+ *
+ * RAISED on 2026-12-27, 35.45 -> 35.63 KB (36,300 -> 36,485 B), FOR THE OWNER
+ * TO CONFIRM, for one new tool: SVG to PDF, by the same rows as above. The
+ * eight counted chunks read 36,427 B on this machine
+ * (E:/pdf.xyz-worktrees/w12-svgtopdf), after its search words were cut from
+ * four phrases to two. The new bound leaves 58 B over this reading. Not
+ * measured on CI.
  */
-const TICKET_FETCH_GZ_KB = 35.45;
+const TICKET_FETCH_GZ_KB = 35.63;
 
 describe("the ticket's on-demand fetch is bounded", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));
@@ -1374,11 +1381,13 @@ function onDemandFetch(marker: string, page: string) {
  * chunks are no longer split (`next.config.mjs`, `compareBorn`); its
  * documents' open, fetched beside it, is a 5,034 B chunk of its own. Bound
  * 12.17 KB plus 10%.
- * RAISED 2026-12-28, 13.4 -> 14.7. The chunk had grown to 13,047 B (12.74 KB);
+ * RAISED 2026-12-28, 13.4 -> 15.3. The chunk had grown to 13,047 B (12.74 KB);
  * one box round each run of marked words and one ring round a line
- * (`viewer/mark-boxes.ts`) took it to 14,612 B (14.27 KB). Bound that plus 3%.
+ * (`viewer/mark-boxes.ts`) took it to 14,612 B (14.27 KB), and a word found also
+ * where its accents are drawn apart (`viewer-search.ts`) to 15,262 B (14.90 KB).
+ * Bound that plus 3%.
  */
-const COMPARE_VIEWER_FETCH_GZ_KB = 14.7;
+const COMPARE_VIEWER_FETCH_GZ_KB = 15.3;
 
 describe("Compare PDF's page view is a chunk of its own", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));

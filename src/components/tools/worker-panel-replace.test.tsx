@@ -29,6 +29,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { handoffCapabilityFor } from "@/lib/handoff/capability";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { LiveRegion, resetAnnouncer } from "@/components/a11y/live-region";
 import { DropLayer } from "@/components/intent/drop-layer";
@@ -66,11 +67,17 @@ import {
  */
 const WAIT_MS = 3_000;
 
+/**
+ * A panel that puts many files into one job ADDS a dropped file, so nothing is
+ * replaced (SVG to PDF, 2026-12-27; `svg-to-pdf-panel.dom.test.tsx` drops one).
+ */
+const adds = (slug: string) => handoffCapabilityFor(slug).mode === "collect";
+
 const SUBJECTS = panelDispatchArms().flatMap((arm) => {
   const tool = arm.slugs
     .map(catalogTool)
     .find((t) => toolFileCeilingBytes(t) !== null);
-  return tool ? [{ arm, tool, name: arm.component }] : [];
+  return tool && !adds(tool.slug) ? [{ arm, tool, name: arm.component }] : [];
 });
 
 beforeAll(() => {
@@ -129,6 +136,11 @@ const liveText = () =>
 describe("health: the corpus is every panel the page routes", () => {
   it("13 or more panels, each with a file-taking tool", () => {
     expect(SUBJECTS.length).toBeGreaterThanOrEqual(13);
+    expect(
+      panelDispatchArms()
+        .flatMap((a) => a.slugs)
+        .filter(adds),
+    ).toEqual(["svg-to-pdf"]);
   });
 });
 

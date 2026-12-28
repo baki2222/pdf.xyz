@@ -314,6 +314,7 @@ describe("the deps the daemon resolves", () => {
       ["pdfArchive", "inspectOutput"],
       ["officeConversion", "inspectOutput"],
       ["epubRender", "join"],
+      ["svgToPdf", "join"],
     ] as const)
       expect(
         deps.readsInChild(resolved[processor]![key]),
@@ -335,6 +336,7 @@ describe("the deps the daemon resolves", () => {
       resolved.requestSignatures,
       resolved.pdfArchive,
       resolved.epubRender,
+      resolved.svgToPdf,
     ])
       expect(Object.keys(one).filter((k) => k !== "limits")).toEqual([]);
     expect(resolved.compression.cannotRead).toBe(true);

@@ -95,6 +95,8 @@ const ALLOWED = new Set(
     "src/lib/workers/table-extract/native.ts",
     // PDF to SVG's mutool runner (2026-12-27).
     "src/lib/workers/pdf-to-svg/native.ts",
+    // SVG to PDF's deps builder: the HTML renderer's Chromium runner.
+    "src/lib/workers/svg-to-pdf/native.ts",
     // The four AI engines read a PDF's selectable text before prompting a model,
     // so they take the same native extractor rather than the browser-only pdfjs one.
     "src/lib/workers/summarize/native.ts",
@@ -187,6 +189,9 @@ const ALLOWED = new Set(
     // `scripts/worker-prove-tools.ts` and tests.
     "src/lib/workers/pdf-to-svg/proof-letters.ts",
     "src/lib/workers/pdf-to-svg/image-proof.ts",
+    // SVG to PDF's printer (2026-12-27): it drives the Chromium runner.
+    // Reached only by its deps builder (`svg-to-pdf/native.ts`) and proof.
+    "src/lib/workers/svg-to-pdf/render.ts",
     // The check for a picture Ghostscript left out (2026-12-27): it runs
     // poppler. Reached only by the three Ghostscript runners.
     "src/lib/workers/page-pictures/after-ghostscript.ts",
@@ -226,6 +231,10 @@ const ALLOWED = new Set(
     // Starts Python for the checks of `ocr-light/even_light.py`: their test
     // and the in-image proof only.
     "src/tests/ocr-light/run-checks.ts",
+    // Test-only: the Chromium launcher that stops the whole tree (2026-12-28).
+    "src/tests/browser-processes.ts",
+    "src/tests/browser-watchdog.ts",
+    "src/tests/tracked-browsers.ts",
     "src/tests/setup.ts",
     // Spawns `render-tool-pages.ts` in a fresh process and parses the tool
     // pages' JSON-LD back out of the markup. Imported only by `*.test.ts` copy

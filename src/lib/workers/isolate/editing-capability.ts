@@ -16,6 +16,7 @@ import { REQUEST_PACKAGE_FILES } from "@/lib/jobs/request-signatures";
 import {
   isolatedCompressionDeps,
   isolatedEpubRenderDeps,
+  isolatedSvgToPdfDeps,
   isolatedGhostscriptSeams,
   isolatedOcrSeams,
   isolatedPdfAInspector,
@@ -127,6 +128,17 @@ export async function isolatedEditingProblem(env: Env): Promise<string | null> {
   );
   if (book.pages !== 4 || book.bookmarks !== 1)
     return "EPUB to PDF did not join two chapters";
+  const sheet = await PDFDocument.create();
+  sheet.addPage([104, 104]);
+  const drawings = await isolatedSvgToPdfDeps(env).join?.(
+    {
+      title: TITLE,
+      pages: [{ width: 100, height: 100, zoom: 1 }],
+      doubtful: [],
+    },
+    [await sheet.save()],
+  );
+  if (drawings?.pages !== 1) return "SVG to PDF did not join a drawing";
   const stamped = await isolatedTranslateSeams(env).stamp(bytes, {
     title: TITLE,
     language: "en",

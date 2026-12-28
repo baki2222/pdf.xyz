@@ -43,6 +43,7 @@ export const TRANSLATE_PDF_REASONS = [
   "render_failed",
   "timeout",
   "too_large",
+  "out_of_memory",
   "not_conserved",
 ] as const;
 

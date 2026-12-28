@@ -56,6 +56,7 @@ import { canRunPdfStructure } from "@/lib/workers/pdf-structure-client";
 import { canRunRequestSignatures } from "@/lib/workers/request-signatures-client";
 import { canRunSummarize } from "@/lib/workers/summarize-client";
 import { canRunPdfToSvg } from "@/lib/workers/pdf-to-svg-client";
+import { canRunSvgToPdf } from "@/lib/workers/svg-to-pdf-client";
 import { canRunTableExtract } from "@/lib/workers/table-extract-client";
 import { canRunTranslate } from "@/lib/workers/translate-client";
 import { resetTelemetry } from "@/lib/telemetry/track";
@@ -72,6 +73,7 @@ import { PdfOfficeExportWorkerPanel } from "./pdf-office-export-worker-panel";
 import { PdfSecurityWorkerPanel } from "./pdf-security-worker-panel";
 import { PdfStructureWorkerPanel } from "./pdf-structure-worker-panel";
 import { PdfToSvgWorkerPanel } from "./pdf-to-svg-worker-panel";
+import { SvgToPdfWorkerPanel } from "./svg-to-pdf-worker-panel";
 import { RequestSignaturesWorkerPanel } from "./request-signatures-worker-panel";
 import { SummarizeWorkerPanel } from "./summarize-worker-panel";
 import { TableExtractWorkerPanel } from "./table-extract-worker-panel";
@@ -168,6 +170,10 @@ const PANELS: Record<
   PdfToSvgWorkerPanel: {
     Panel: PdfToSvgWorkerPanel,
     canRun: canRunPdfToSvg,
+  },
+  SvgToPdfWorkerPanel: {
+    Panel: SvgToPdfWorkerPanel,
+    canRun: canRunSvgToPdf,
   },
   RequestSignaturesWorkerPanel: {
     Panel: RequestSignaturesWorkerPanel,

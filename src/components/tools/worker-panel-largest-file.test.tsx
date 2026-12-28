@@ -42,6 +42,7 @@ import { PdfOfficeExportWorkerPanel } from "./pdf-office-export-worker-panel";
 import { PdfSecurityWorkerPanel } from "./pdf-security-worker-panel";
 import { PdfStructureWorkerPanel } from "./pdf-structure-worker-panel";
 import { PdfToSvgWorkerPanel } from "./pdf-to-svg-worker-panel";
+import { SvgToPdfWorkerPanel } from "./svg-to-pdf-worker-panel";
 import { RequestSignaturesWorkerPanel } from "./request-signatures-worker-panel";
 import { SummarizeWorkerPanel } from "./summarize-worker-panel";
 import { TableExtractWorkerPanel } from "./table-extract-worker-panel";
@@ -58,6 +59,7 @@ const PANELS: Record<string, ComponentType<{ tool: Tool }>> = {
   PdfSecurityWorkerPanel,
   PdfStructureWorkerPanel,
   PdfToSvgWorkerPanel,
+  SvgToPdfWorkerPanel,
   RequestSignaturesWorkerPanel,
   SummarizeWorkerPanel,
   TableExtractWorkerPanel,

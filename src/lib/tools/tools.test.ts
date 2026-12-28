@@ -195,7 +195,11 @@ const CORPUS: readonly Row[] = [
   ],
   ["pdf to svg", { first: "pdf-to-svg" }],
   ["pdf to vector", { first: "pdf-to-svg" }],
-  ["svg", { first: "pdf-to-svg" }],
+  // INVERTED 2026-12-27: no tool opened an SVG until SVG to PDF.
+  ["svg", { top: ["pdf-to-svg", "svg-to-pdf"] }],
+  ["svg to pdf", { first: "svg-to-pdf" }],
+  ["svgz", { first: "svg-to-pdf" }],
+  ["convert svg", { closest: "svg-to-pdf" }],
   ["pdf to tiff", { first: "pdf-to-tiff" }],
   ["pdf to tif", { first: "pdf-to-tiff" }],
   ["pdf to fax", { first: "pdf-to-tiff" }],

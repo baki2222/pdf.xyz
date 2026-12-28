@@ -113,6 +113,9 @@ import { nativeEpubRenderDeps } from "@/lib/workers/epub/native";
 import { EPUB_MAX_UNPACKED_BYTES } from "@/lib/workers/epub/native-config";
 import { HTML_ZIP_MAX_UNPACKED_BYTES } from "@/lib/workers/html-render/zip-config";
 import { epubOfSize } from "@/tests/epub-fixtures";
+import { playedDrawingPrinter } from "@/tests/played-drawing-printer";
+import { nativeSvgToPdfDeps } from "@/lib/workers/svg-to-pdf/native";
+import { SVG_MAX_UNPACKED_BYTES } from "@/lib/workers/svg-to-pdf/native-config";
 import { PDFDocument } from "pdf-lib";
 import type { Processor } from "@/lib/workers/processor/types";
 import { MAX_IMAGE_BYTES, MAX_SOURCE_BYTES } from "./limits";
@@ -407,6 +410,15 @@ const OTHER_SIZES: readonly {
     near: /\bunpack(?:s|ed)?\b/i,
     window: 60,
     shipped: "10,000 files in all and 300 MB once unpacked",
+  },
+  // Added 2026-12-27: what the drawings of one SVG to PDF job may hold
+  // together, never a size a picked file is refused above.
+  {
+    what: "what the drawings of one PDF may hold",
+    valuesMb: [MB_OF(SVG_MAX_UNPACKED_BYTES)],
+    near: /\btogether\b/i,
+    window: 60,
+    shipped: "The drawings of one PDF can hold 50 MB together after that.",
   },
   // Added 2026-11-14 (competitor audit #26): the same kind of bound for HTML
   // to PDF's ZIP of a page — what its files may unpack to, never a size the
@@ -1022,6 +1034,10 @@ function routedProcessor(slug: string): Processor {
             }),
           ),
       },
+    },
+    svgToPdf: {
+      ...nativeSvgToPdfDeps({}, NO_BINARIES),
+      printer: playedDrawingPrinter(),
     },
   });
   const processor = registry.resolve(slug);

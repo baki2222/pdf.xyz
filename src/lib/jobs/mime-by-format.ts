@@ -66,6 +66,9 @@ export const MIME_BY_FORMAT: Record<string, readonly string[]> = {
   BMP: ["image/bmp", "image/x-ms-bmp"],
   // 2026-11-04: JPG / PNG to PDF read TIFF in the browser (`pdf/tiff.ts`).
   TIFF: ["image/tiff"],
+  // 2026-12-27: SVG to PDF, on the worker. A .svgz is the same file, packed.
+  SVG: ["image/svg+xml"],
+  SVGZ: ["image/svg+xml"],
   HTML: ["text/html"],
   HTM: ["text/html"],
   // 2026-11-06: EPUB to PDF, on the worker.
@@ -111,6 +114,8 @@ export const EXTENSIONS_BY_FORMAT: Record<string, readonly string[]> = {
   GIF: ["gif"],
   BMP: ["bmp"],
   TIFF: ["tif", "tiff"],
+  SVG: ["svg"],
+  SVGZ: ["svgz"],
   HTML: ["html"],
   HTM: ["htm"],
   EPUB: ["epub"],
@@ -123,11 +128,12 @@ export const EXTENSIONS_BY_FORMAT: Record<string, readonly string[]> = {
 const FORMAT_ALIASES: Readonly<Record<string, string>> = {
   JPEG: "JPG",
   HTM: "HTML",
+  SVGZ: "SVG",
   MARKDOWN: "MD",
 };
 
 /**
- * One spelling per format: JPEG is JPG, HTM is HTML, MARKDOWN is MD; every
+ * One spelling per format: JPEG is JPG, HTM is HTML, SVGZ is SVG, MARKDOWN is MD; every
  * other label is itself, upper-cased. For comparing formats ("does this tool
  * take what that one makes?") — never apply it before a
  * {@link MIME_BY_FORMAT} lookup, whose aliases are keys of their own.

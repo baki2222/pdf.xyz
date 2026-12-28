@@ -487,6 +487,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to SVG gives one SVG for each chosen page, with the letters as shapes or as text and every picture the right way up",
     proves: provenByFlag,
   },
+  svgToPdf: {
+    label: "SVG to PDF",
+    promise:
+      // Audit catalogue-missing-tools#10. The page runs only while this reads
+      // true on a fresh heartbeat; an older image has no such tool.
+      "SVG to PDF prints each SVG on a page of the drawing's own size, with lines as lines and text as text, and runs no script and fetches no link in it",
+    proves: provenByFlag,
+  },
   pdfaUnicodeDocInfo: {
     label: "PDF to PDF/A's titles with brackets or accents",
     promise:

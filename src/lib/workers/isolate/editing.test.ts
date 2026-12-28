@@ -49,9 +49,11 @@ import {
 } from "../request-signatures/limits";
 import { signatureRequestDeps } from "../request-signatures/native";
 import { stampTranslation } from "../translate/pdf-render";
+import { joinDrawings } from "../svg-to-pdf/join";
 import {
   isolatedCompressionDeps,
   isolatedEpubRenderDeps,
+  isolatedSvgToPdfDeps,
   isolatedGhostscriptSeams,
   isolatedOcrSeams,
   isolatedPdfAInspector,
@@ -261,7 +263,7 @@ describe("the same answer in a process of its own", () => {
     expect(apart.markers?.ok).toBe(true);
   }, 60_000);
 
-  it("EPUB to PDF's join, and Translate's stamp", async () => {
+  it("EPUB to PDF's and SVG to PDF's join, and Translate's stamp", async () => {
     const parts = [await twoColumnReportPdf(), await quarterlyTablePdf()];
     const book = {
       title: "Ein Buch",
@@ -286,6 +288,24 @@ describe("the same answer in a process of its own", () => {
       bytes: await comparablePdf(b.bytes),
     });
     expect(a).toMatchObject({ pages: 2, bookmarks: 2 });
+
+    const job = {
+      title: "Zwei",
+      pages: [
+        { width: 300, height: 200, zoom: 1 },
+        { width: 100, height: 50, zoom: 2 },
+      ],
+      doubtful: [1],
+    };
+    const [e, f] = [
+      await isolatedSvgToPdfDeps(env).join!(job, parts),
+      await joinDrawings(job, parts),
+    ];
+    expect({ ...e, bytes: await comparablePdf(e.bytes) }).toEqual({
+      ...f,
+      bytes: await comparablePdf(f.bytes),
+    });
+    expect(e).toMatchObject({ pages: 2, ink: ["colour"] });
 
     const stamp = { title: "report.pdf", language: "bn", keep: [0x2f42] };
     const [c, d] = [
@@ -580,6 +600,16 @@ describe("a read that has to be ended", () => {
       says("spin"),
     ]).catch((e) => e);
     expect(error).toBeInstanceOf(ReadStoppedError);
+    const drawing = {
+      title: null,
+      pages: [{ width: 1, height: 1, zoom: 1 }],
+      doubtful: [],
+    };
+    expect(
+      await isolatedSvgToPdfDeps(env, slow).join!(drawing, [
+        says("spin"),
+      ]).catch((e) => e),
+    ).toBeInstanceOf(ReadStoppedError);
     const stamp = { title: "a", language: "en", keep: [] };
     expect(
       await isolatedTranslateSeams(env, small)

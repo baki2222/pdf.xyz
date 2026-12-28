@@ -29,6 +29,7 @@ import {
   type RequestDecision,
 } from "./network";
 import {
+  HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES,
   resolveNativeHtmlRenderConfig,
   type NativeHtmlRenderConfig,
 } from "./native-config";
@@ -55,6 +56,7 @@ import {
 } from "./print-css";
 import { selfClosingTags } from "./self-closing";
 import { answerArchiveRequest } from "./zip-site";
+import { RenderMemoryError, watchMemory } from "./memory-watch";
 import { stampFooterTemplate } from "./stamp";
 import {
   LAZY_SCROLL_FRAME_WAIT_MS,
@@ -99,6 +101,8 @@ export { HTML_DOCUMENT_URL };
 export { htmlDocumentContentType };
 
 export interface ChromiumProcess {
+  /** Its number; none when it did not start. */
+  pid?: number;
   pipe: CdpPipe;
   kill(): void;
   /** Settles when the process has exited (or failed to start). */
@@ -140,6 +144,11 @@ export interface ChromiumSeams {
    * which the policy refuses before any fetch seam could see it.
    */
   onRequest?: (request: { url: string; resourceType?: string }) => void;
+  /**
+   * The memory a process and all under it hold. Default `treeMemory`, which
+   * reads /proc; asked only when the config has `maxMemoryBytes`.
+   */
+  memoryOf?: (pid: number) => number | null;
   /** The clock the address-and-date stamp reads. Default `new Date()`. */
   now?: () => Date;
   /** The environment Chromium's must be CUT DOWN from. Default process.env. */
@@ -168,6 +177,7 @@ export const defaultChromiumLaunch: ChromiumLaunch = (
     child.once("error", () => resolve());
   });
   return {
+    ...(child.pid === undefined ? {} : { pid: child.pid }),
     pipe: {
       write: (message) => {
         input.write(message);
@@ -450,7 +460,7 @@ export { PRINT_TO_PDF_OPTIONS };
 const INTERCEPT_ALL = { patterns: [{ urlPattern: "*" }] };
 
 /** Intercept on a session and on every frame/worker target under it. */
-async function instrument(
+export async function instrument(
   cdp: CdpConnection,
   sessionId: string,
   resume: boolean,
@@ -474,7 +484,10 @@ async function instrument(
  * render (a package must never print with scripts running); best effort for
  * a target under it, such as a worker, which has no Emulation domain.
  */
-async function noScripts(cdp: CdpConnection, sessionId: string): Promise<void> {
+export async function noScripts(
+  cdp: CdpConnection,
+  sessionId: string,
+): Promise<void> {
   await cdp.send(
     "Emulation.setScriptExecutionDisabled",
     { value: true },
@@ -491,7 +504,7 @@ const LOAD_SLICE_MS = 50;
 const LOAD_SLICE_WAIT_MS = 20;
 
 /** A page's clock, as a print needs it. */
-interface PageClock {
+export interface PageClock {
   /** Has the main frame started loading and not stopped? */
   isLoading: () => boolean;
   /** Give the page this much virtual time; resolves once it is spent. */
@@ -524,7 +537,7 @@ function watchLoadingFrames(cdp: CdpConnection): ReadonlySet<string> {
  * whose script writes into a frame and does not close it counts as loading
  * for ever, and Chromium prints it anyway.
  */
-async function printToPdf(
+export async function printToPdf(
   cdp: CdpConnection,
   sessionId: string,
   params: Record<string, unknown>,
@@ -570,13 +583,33 @@ async function printToPdf(
   return new Uint8Array(Buffer.concat(chunks));
 }
 
+/**
+ * One browser for a piece of work that drives its own pages, under the same
+ * launch, time limit, abort and clean-up as every render here
+ * (`../svg-to-pdf/render`). It decides nothing about the network: such work
+ * intercepts every request itself, as `drivePackage` does.
+ */
+export interface ChromiumWorkRunner {
+  withBrowser<T>(
+    signal: AbortSignal | undefined,
+    work: (cdp: CdpConnection) => Promise<T>,
+  ): Promise<T>;
+}
+
 export function createNativeChromiumPdfRunner(
   config: NativeHtmlRenderConfig,
   seams: ChromiumSeams = {},
-): ChromiumPdfRunner & ChromiumPackageRunner {
+): ChromiumPdfRunner & ChromiumPackageRunner & ChromiumWorkRunner {
   const launch = seams.launch ?? defaultChromiumLaunch;
   const fs = seams.fs ?? defaultFs;
   const baseTmp = config.tmpDir ?? tmpdir();
+  // Here and not only in the resolver: no caller can print without a limit on
+  // memory by leaving the field out (`../chromium-memory.guard.test.ts`).
+  config = {
+    ...config,
+    maxMemoryBytes:
+      config.maxMemoryBytes ?? HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES,
+  };
   const binary =
     probeChromiumFromConfig(config, seams) ??
     config.candidates[0] ??
@@ -1251,6 +1284,10 @@ export function createNativeChromiumPdfRunner(
         config.timeoutMs,
       );
     });
+    const memory =
+      config.maxMemoryBytes !== undefined && proc.pid !== undefined
+        ? watchMemory(proc.pid, config.maxMemoryBytes, seams.memoryOf)
+        : undefined;
     const died = proc.exited.then(() => {
       throw new Error("Chromium exited before the render finished.");
     });
@@ -1268,7 +1305,13 @@ export function createNativeChromiumPdfRunner(
     aborted.catch(() => {});
     try {
       try {
-        return await Promise.race([aborted, work(cdp), deadline, died]);
+        return await Promise.race([
+          aborted,
+          work(cdp),
+          deadline,
+          died,
+          ...(memory ? [memory.exceeded] : []),
+        ]);
       } catch (error) {
         // Before any other reading: a browser killed by the abort reports
         // "exited before the render finished", which is not what happened.
@@ -1278,12 +1321,14 @@ export function createNativeChromiumPdfRunner(
         if (error instanceof WebpageFetchError) throw error;
         if (error instanceof RenderTimeoutError) throw error;
         if (error instanceof RenderOutputTooLargeError) throw error;
+        if (error instanceof RenderMemoryError) throw error;
         throw new Error(
           `Chromium HTML rendering failed: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     } finally {
       clearTimeout(timer);
+      memory?.stop();
       if (onAbort) signal?.removeEventListener("abort", onAbort);
       cdp.close("render finished");
       proc.kill();
@@ -1296,6 +1341,7 @@ export function createNativeChromiumPdfRunner(
   }
 
   return {
+    withBrowser,
     renderPackage(pkg, run: RunControl = {}) {
       return withBrowser(run.signal, (cdp) => drivePackage(cdp, pkg));
     },

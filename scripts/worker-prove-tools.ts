@@ -250,6 +250,11 @@ import {
 import { svgZipProblem } from "@/lib/workers/pdf-to-svg/image-proof";
 import { svgProofPdf, svgProofProblem } from "@/lib/workers/pdf-to-svg/proof";
 import {
+  PROOF_DRAWING,
+  proofDrawingProblems,
+  readDrawnPdf,
+} from "@/lib/workers/svg-to-pdf/proof";
+import {
   MALFORMED_BAG_FAILURE,
   MALFORMED_BAG_OPTIONS,
   ocrSheetPerPageVerdict,
@@ -2817,6 +2822,22 @@ const SPECS: ProofSpec[] = [
       return {
         ok: problem === null,
         detail: problem ?? "both pages are right",
+      };
+    },
+  },
+  // SVG to PDF (2026-12-27): no image before it has a processor for the tool.
+  {
+    tool: "svg-to-pdf",
+    make: async () => Buffer.from(PROOF_DRAWING),
+    name: "ruler.svg",
+    type: "image/svg+xml",
+    expect: isPdf,
+    want: "a 120 x 40 mm page, a 100 mm line, the word, no linked picture",
+    verify: async (bytes) => {
+      const problems = proofDrawingProblems(await readDrawnPdf(bytes));
+      return {
+        ok: problems.length === 0,
+        detail: problems.join("; ") || "all four are right",
       };
     },
   },

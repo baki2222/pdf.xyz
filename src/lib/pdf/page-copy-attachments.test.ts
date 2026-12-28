@@ -585,6 +585,8 @@ describe("page tools keep attached files and XMP metadata (audit remove-pages#5)
       "lib/workers/epub/engine.ts#joinChapters": "merge",
       // Three PDFs of our own, for the proof in the worker image.
       "lib/workers/pdf-to-svg/proof-lost-pictures.ts#lostPicturePdf": "merge",
+      // Pages Chromium printed for us: one for each drawing.
+      "lib/workers/svg-to-pdf/join.ts#joinDrawings": "merge",
     });
   });
 });

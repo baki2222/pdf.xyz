@@ -18,6 +18,7 @@ import type { OfficeConversionDeps } from "../office-conversion/engine";
 import type { PdfOfficeExportDeps } from "../pdf-office-export/engine";
 import type { TableExtractDeps } from "../table-extract/engine";
 import type { PdfToSvgDeps } from "../pdf-to-svg/engine";
+import type { SvgToPdfDeps } from "../svg-to-pdf/engine";
 import type { SignatureRequestDeps } from "../request-signatures/engine";
 import type { SummarizeDeps } from "../summarize/engine";
 import type { TranslateDeps } from "../translate/engine";
@@ -35,6 +36,7 @@ import { createOfficeConversionProcessor } from "./office-conversion";
 import { createPdfOfficeExportProcessor } from "./pdf-office-export";
 import { createTableExtractProcessor } from "./table-extract";
 import { createPdfToSvgProcessor } from "./pdf-to-svg";
+import { createSvgToPdfProcessor } from "./svg-to-pdf";
 import { createRequestSignaturesProcessor } from "./request-signatures";
 import { createSummarizeProcessor } from "./summarize";
 import { createTranslateProcessor } from "./translate";
@@ -54,6 +56,7 @@ export * from "./office-conversion";
 export * from "./pdf-office-export";
 export * from "./table-extract";
 export * from "./pdf-to-svg";
+export * from "./svg-to-pdf";
 export * from "./request-signatures";
 export * from "./summarize";
 export * from "./translate";
@@ -84,6 +87,8 @@ export interface SecureWorkerProcessorDeps {
   tableExtract?: TableExtractDeps;
   /** PDF to SVG dependencies: mutool, and the engine that cleans its pages. */
   pdfToSvg?: PdfToSvgDeps;
+  /** SVG to PDF dependencies: Chromium, and the join of its pages. */
+  svgToPdf?: SvgToPdfDeps;
   /** Request-signatures dependencies — pdf-lib field preparer + package packaging. */
   requestSignatures?: SignatureRequestDeps;
   /** Summarize dependencies — pdfjs selectable-text extractor + AI provider. */
@@ -148,6 +153,9 @@ export function createProcessorRegistry(
   }
   if (deps.pdfToSvg) {
     registry.register(createPdfToSvgProcessor(deps.pdfToSvg, { security }));
+  }
+  if (deps.svgToPdf) {
+    registry.register(createSvgToPdfProcessor(deps.svgToPdf));
   }
   if (deps.requestSignatures) {
     registry.register(createRequestSignaturesProcessor(deps.requestSignatures));

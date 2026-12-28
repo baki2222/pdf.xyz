@@ -85,6 +85,7 @@ const BEAT: WorkerHeartbeat = {
     htmlPrintWait: true,
     bankStatement: true,
     pdfToSvg: true,
+    svgToPdf: true,
   },
   at: 1_700_000_000_000,
 };

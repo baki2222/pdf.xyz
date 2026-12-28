@@ -163,10 +163,21 @@ describe("handoffCapabilityFor", () => {
     // Health: the URL tool is the one exclusion, and it is in the set.
     expect(routed.length - takesFiles.length).toBe(1);
     const batches = new Set(Object.keys(WORKER_BATCH_TOOLS));
-    const oneFile = takesFiles.filter((slug) => !batches.has(slug));
+    // SVG to PDF (2026-12-27) takes many files into ONE job, so it has no
+    // batch and collects, as Merge does: the property, read off the table.
+    const collects = takesFiles.filter(
+      (slug) => handoffCapabilityFor(slug).mode === "collect",
+    );
+    expect(collects).toEqual(["svg-to-pdf"]);
+    expect(handoffCapabilityFor("svg-to-pdf").maxFiles).toBeUndefined();
+    const oneFile = takesFiles.filter(
+      (slug) => !batches.has(slug) && !collects.includes(slug),
+    );
     // Health: both halves are populated, so neither assertion is vacuous.
     expect(oneFile.length).toBeGreaterThanOrEqual(5);
-    expect(takesFiles.length - oneFile.length).toBe(batches.size);
+    expect(takesFiles.length - oneFile.length).toBe(
+      batches.size + collects.length,
+    );
     const staged = getAllToolSlugs().filter(
       (slug) => handoffCapabilityFor(slug).mode === "stage",
     );
@@ -490,7 +501,8 @@ describe("eligibility is derived from the catalogue's accept row", () => {
       Object.keys(MIME_BY_FORMAT).length,
     );
     expect(DERIVED.length).toBeGreaterThanOrEqual(600);
-    expect(DERIVED.length).toBeLessThanOrEqual(2000);
+    // 2,087 on 2026-12-27, when SVG and SVGZ became formats a tool takes.
+    expect(DERIVED.length).toBeLessThanOrEqual(2600);
     // Every recognised extension is in it, so a widened table widens it.
     const names = new Set(DERIVED.map((f) => f.name));
     const missing = Object.values(EXTENSIONS_BY_FORMAT)

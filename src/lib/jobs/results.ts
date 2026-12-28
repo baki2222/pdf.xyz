@@ -52,6 +52,11 @@ import {
   type PdfToSvgResultMeta,
 } from "./pdf-to-svg-results";
 import {
+  buildSvgToPdfResultMeta,
+  isSvgToPdfResultMeta,
+  type SvgToPdfResultMeta,
+} from "./svg-to-pdf-results";
+import {
   buildEpubResultMeta,
   isEpubResultMeta,
   type EpubResultMeta,
@@ -133,6 +138,11 @@ export interface JobResults {
    * `pdf-to-svg` job. See {@link PdfToSvgResultMeta}.
    */
   svg?: PdfToSvgResultMeta;
+  /**
+   * The page of each drawing in an SVG to PDF job, and what of the drawing is
+   * not on it. Present on every completed `svg-to-pdf` job.
+   */
+  drawings?: SvgToPdfResultMeta;
 }
 
 /** True when a {@link JobResults} carries at least one populated block. */
@@ -215,6 +225,11 @@ export function sanitizeJobResults(
   const svg = results.svg;
   if (isPdfToSvgResultMeta(svg)) {
     clean.svg = buildPdfToSvgResultMeta(svg);
+  }
+
+  const drawings = results.drawings;
+  if (isSvgToPdfResultMeta(drawings)) {
+    clean.drawings = buildSvgToPdfResultMeta(drawings);
   }
 
   return hasJobResults(clean) ? clean : undefined;
