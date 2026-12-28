@@ -169,8 +169,13 @@ export function endedByHand(
           (indent > 0 && indent <= own.size * INDENT_EMS && line.right! > own.x)
         );
       });
+      // A box further left with text of its own width is no edge of a list.
       const wraps = beside.some(
-        (i) => isUnder(i) && goesOn(i) && !fits(i, rightOf(i - 1, i)),
+        (i) =>
+          nearly(own.x, lines[i]!.x, own.size * 0.15) &&
+          isUnder(i) &&
+          goesOn(i) &&
+          !fits(i, rightOf(i - 1, i)),
       );
       return {
         wraps,

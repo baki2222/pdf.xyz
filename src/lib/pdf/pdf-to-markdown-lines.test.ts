@@ -128,6 +128,20 @@ describe("lines that were ended by hand", () => {
     expect(blocks).toEqual([PROSE, ...list, PROSE]);
   });
 
+  it("keeps the entries of a list over a narrow box", async () => {
+    // "Copy of the bill" fills the box's width, and not the page's.
+    const list = ["passport", "copy of the last bill", "strong shoes"];
+    const note = "The new road opens in April. The lamps come in three weeks.";
+    const blocks = await markdownOf((font) => [
+      [
+        { lines: wrap(font, PROSE, 440), y: 780 },
+        { lines: list, x: 100, y: 700 },
+        { lines: wrap(font, note, 115), x: 86, y: 630 },
+      ],
+    ]);
+    expect(blocks).toEqual([PROSE, ...list, note]);
+  });
+
   it("keeps a signature and an address line by line", async () => {
     const end = ["Yours sincerely,", "Ruth Miller", "Head of the camp"];
     const address = ["Lake House", "12 Shore Road", "Port Ellen"];

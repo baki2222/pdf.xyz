@@ -260,7 +260,9 @@ describe("a wrapped cell in the shapes Chrome makes by itself", () => {
       { start: 0, end: 90 },
     ]);
     expect(columnsUnderWrapped([wrapped, both], columns)).toEqual(columns);
-    expect(columnsUnderWrapped([left], columns)).toEqual(columns);
+    // A line of its own over both, a title, says nothing of the columns.
+    const title = { y: 90, phrases: [phrase(0, 90)] };
+    expect(columnsUnderWrapped([title, left], columns)).toEqual(columns);
   });
 
   it("with a date cut at its hyphen, alone and beside another", () => {

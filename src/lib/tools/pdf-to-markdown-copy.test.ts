@@ -411,7 +411,9 @@ describe("pdf-to-markdown: the page describes the structure the converter builds
     expect(text).toContain("the lines of an address, a signature or a verse");
     const address = ["Lake House", "12 Shore Road", "Port Ellen"];
     expect(after(address)).toContain(address.join("\n\n"));
-    expect(text).toContain("Their short lines stay apart, each on its own");
+    expect(text).toContain(
+      "Their short lines mostly stay apart, each on its own",
+    );
     const list = ["a rain coat", "strong shoes", "sun cream"];
     expect(after(list)).toContain(list.join("\n\n"));
     expect(after(list)).not.toMatch(/^- /m);
