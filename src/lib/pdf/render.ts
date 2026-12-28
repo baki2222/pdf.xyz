@@ -5,6 +5,7 @@ import {
   renderDimensions,
   type Thumbnail,
 } from "./render-utils";
+import { stampImageDpi } from "./image-dpi-stamp";
 import { PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
 import { awaitPdfjsDocument, loadPdfjs } from "./pdfjs";
 import {
@@ -569,7 +570,12 @@ export async function rasterizePdf(
     // first would be a second full pass over every pixel for nothing.
     grayscale: grayscale && format !== "jpg",
     transparent: rest.transparent === true && format === "png",
-    capture: (canvas): Promise<Uint8Array | null> => encode(canvas),
+    // Stamped here because only here is the DPI the page really got known
+    // (after the pixel ceiling); no encoder writes one (image-dpi-stamp.ts).
+    capture: async (canvas, { dpi }): Promise<Uint8Array | null> => {
+      const image = await encode(canvas);
+      return image && stampImageDpi(image, dpi);
+    },
     onPage: onPage && ((page) => onPage(toRasterPage(page))),
   });
   return pages.map(toRasterPage);
@@ -651,10 +657,11 @@ export interface CapturePagesOptions<T> extends Omit<
    * needs the pixels in another form (a luminance plane, say) takes them here
    * and keeps only what it produced: nothing page-sized is retained across the
    * document. Returning `null` fails the page, exactly as a failed encode does.
+   * `page.dpi` is the resolution really used ({@link RasterPage.dpi}).
    */
   capture: (
     canvas: HTMLCanvasElement,
-    page: RasterCanvasInfo,
+    page: RasterCanvasInfo & { dpi: number },
   ) => Promise<T | null> | T | null;
   /** Invoked as each page finishes, in page order. */
   onPage?: (page: CapturedPage<T>) => void;
@@ -802,7 +809,7 @@ export async function capturePdfPages<T>(
         // Let the caller paint over the pixels (e.g. redaction boxes) before the
         // image is encoded — this is what makes the covered content unrecoverable.
         onCanvas?.(canvas, info);
-        const captured = await capture(canvas, info);
+        const captured = await capture(canvas, { ...info, dpi: fit.dpi });
         // Release the backing bitmap now that the page is captured.
         canvas.width = 0;
         canvas.height = 0;

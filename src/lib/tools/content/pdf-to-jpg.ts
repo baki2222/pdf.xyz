@@ -1,5 +1,8 @@
 import type { ToolContent } from "./types";
-import { CUSTOM_DPI_CEILING_SENTENCE } from "../raster-custom-copy";
+import {
+  CUSTOM_DPI_CEILING_SENTENCE,
+  STATED_DPI_SENTENCE,
+} from "../raster-custom-copy";
 import { BOARD_PAGE_LIMIT_SENTENCE } from "@/lib/pdf/pdfjs-board-limit";
 import {
   BLACK_WHITE_HINT,
@@ -231,7 +234,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "What DPI should I use for JPG pages?",
-      a: `Each inch of page becomes as many pixels as the DPI. ${lowest.label} (${lowest.dpi} DPI) suits screens, ${standard.label} (${standard.dpi} DPI) is the default middle ground, and ${highest.label} (${highest.dpi} DPI) is for print or zooming in. For anything in between, press Custom and type a DPI from ${customRange}. ${CUSTOM_DPI_CEILING_SENTENCE}`,
+      a: `Each inch of page becomes as many pixels as the DPI. ${lowest.label} (${lowest.dpi} DPI) suits screens, ${standard.label} (${standard.dpi} DPI) is the default middle ground, and ${highest.label} (${highest.dpi} DPI) is for print or zooming in. For anything in between, press Custom and type a DPI from ${customRange}. ${CUSTOM_DPI_CEILING_SENTENCE} ${STATED_DPI_SENTENCE}`,
     },
     {
       q: "Can I convert only some pages?",
