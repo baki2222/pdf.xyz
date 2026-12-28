@@ -177,8 +177,11 @@ function PageSelectEditor({
   const [rangeInput, setRangeInput] = useState("");
   const [rangeError, setRangeError] = useState<string | null>(null);
   const anchorRef = useRef<number | null>(null);
-  /** The ticks came from the page box, so emptying it takes them away. */
-  const byBoxRef = useRef(false);
+  /**
+   * The ticks as they were before the page box made its own; null while the
+   * ticks are not the box's. They come back when the box is erased.
+   */
+  const beforeBoxRef = useRef<Set<number> | null>(null);
   // The page open in the enlarge dialog, if any.
   const [zoom, setZoom] = useState<number | null>(null);
   const { busy, error, result, run, reset } = useAsyncRun<Uint8Array>();
@@ -197,7 +200,7 @@ function PageSelectEditor({
   // through `tick`, empty the box.
   const tick = (next: Set<number> | ((prev: Set<number>) => Set<number>)) => {
     setSelected(next);
-    byBoxRef.current = false;
+    beforeBoxRef.current = null;
     setRangeInput("");
     setRangeError(null);
   };
@@ -262,12 +265,13 @@ function PageSelectEditor({
     setRangeError(null);
     const pages = readBox(text);
     if (Array.isArray(pages)) {
+      beforeBoxRef.current ??= selected;
       setSelected(new Set(pages));
-      byBoxRef.current = true;
       anchorRef.current = null;
-    } else if (pages === null && byBoxRef.current) {
-      setSelected(new Set());
-      byBoxRef.current = false;
+    } else if (beforeBoxRef.current) {
+      // Erased, or no longer a range: "99" of 40 pages leaves no tick on 9.
+      setSelected(beforeBoxRef.current);
+      beforeBoxRef.current = null;
     }
   };
 

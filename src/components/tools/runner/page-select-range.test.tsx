@@ -160,4 +160,29 @@ describe.each(["extract", "delete"] as const)("%s", (mode) => {
     expect(ticked()).toEqual([7]);
     expect(isOff(mainButton(mode))).toBe(false);
   });
+
+  // The attack on the first fix (2026-12-28): one key in the box replaced
+  // ticks made by hand, and erasing it did not bring them back; and "99" of
+  // 12 pages had ticked page 9 on its way, which the next tile then kept.
+  it("ticks made by hand come back when what was typed over them is erased", async () => {
+    const box = await openTool(mode);
+    fireEvent.click(tile(7));
+    fireEvent.click(tile(8));
+    type(box, "1");
+    type(box, "1-2");
+    expect(ticked()).toEqual([1, 2]);
+    type(box, "");
+    expect(ticked()).toEqual([7, 8]);
+  });
+
+  it("text that is no range leaves none of its own ticks for the next tile to keep", async () => {
+    const box = await openTool(mode);
+    type(box, "9");
+    expect(ticked()).toEqual([9]);
+    type(box, "99");
+    expect(ticked()).toEqual([]);
+    fireEvent.click(tile(5));
+    expect(box.value).toBe("");
+    expect(ticked()).toEqual([5]);
+  });
 });
