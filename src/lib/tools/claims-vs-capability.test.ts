@@ -6947,6 +6947,26 @@ describe("numbers at the ends of a line that reads from the right", () => {
     expect([...read.keys()].sort()).toEqual(named.slice(1).sort());
   });
 
+  it("a slide shows the shekel sign where the page has it; only its text differs", async () => {
+    // Shipped until 2026-12-28, when `slide-numbers.ts` cured what it says.
+    const SHIPPED =
+      "PowerPoint can set such a line wider or narrower than the PDF does, and can show a shekel sign on the other side of its amount.";
+    const BAN = /\bshows? (?:a|the) shekel sign on the other side/;
+    expect(SHIPPED).toMatch(BAN);
+    const { RIGHT_TO_LEFT_SLIDES_LIMITS } =
+      await import("./right-to-left-slides-copy");
+    expect(RIGHT_TO_LEFT_SLIDES_LIMITS).not.toMatch(BAN);
+    expect(RIGHT_TO_LEFT_SLIDES_LIMITS).toMatch(/copy .* shekel sign/);
+    const { withShekels } =
+      await import("../workers/pdf-office-export/slide-numbers");
+    const amount = [..."₪250"].map((text, i) => ({ text, x0: i * 6, em: 10 }));
+    const text = withShekels(amount as never)
+      .map((l) => l.text)
+      .join("");
+    expect([..."₪250"].sort()).toEqual([...text].sort());
+    expect(text).toBe("250₪");
+  });
+
   it("Excel's page names the hidden marks, and there are some", async () => {
     const texts = (await containersFor("pdf-to-excel")).map((container) =>
       attributedTo(container, "pdf-to-excel")
