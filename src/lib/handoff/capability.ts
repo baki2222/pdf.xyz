@@ -168,6 +168,8 @@ function stagedMode(slug: string): HandoffMode {
   const accept = getToolEntry(slug)?.accept;
   if (!accept || accept.length === 0) return "none";
   if (accept.every((f) => f.toUpperCase() === "URL")) return "none";
+  // One PDF from many drawings, in one job (2026-12-27).
+  if (slug === "svg-to-pdf") return "collect";
   return WORKER_BATCHES.has(slug) ? "batch" : "stage";
 }
 

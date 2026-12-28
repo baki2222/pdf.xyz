@@ -14,7 +14,8 @@
  *    construction; `html-render/memory-limit.test.ts` runs that.
  *  - the PRINTS: calls of a method of the runner, wherever they stand. Each
  *    must be in a `try` whose `catch` asks `instanceof RenderMemoryError`.
- *    A runner wrapped around another passes the error on and is not one.
+ *    A runner wrapped around another passes the error on and is not one, and
+ *    neither is the runner's call of its own function of that name.
  *
  * Until 2026-12-28 it was enough that a module which imports the printing one
  * asked. EPUB to PDF asks and imports HTML to PDF's engine for its types and
@@ -84,6 +85,11 @@ const asksForMemory = (node: TS.Node, source: TS.SourceFile) =>
 /** Every print in a module: the method, and whether its `catch` asks. */
 function printsIn(source: TS.SourceFile) {
   const prints: { method: string; asked: boolean }[] = [];
+  const own = new Set<string>();
+  some(source, (n) => {
+    if (ts.isFunctionDeclaration(n) && n.name) own.add(n.name.text);
+    return false;
+  });
   const visit = (node: TS.Node, asked: boolean): void => {
     // `renderPackage: (pkg) => inner.renderPackage(pkg)`: a runner itself.
     if (
@@ -101,7 +107,11 @@ function printsIn(source: TS.SourceFile) {
     if (ts.isCallExpression(node)) {
       const { expression: callee } = node;
       const name = ts.isPropertyAccessExpression(callee) ? callee.name : callee;
-      if (ts.isIdentifier(name) && METHODS.has(name.text))
+      if (
+        ts.isIdentifier(name) &&
+        METHODS.has(name.text) &&
+        !(name === callee && own.has(name.text))
+      )
         prints.push({ method: name.text, asked });
     }
     ts.forEachChild(node, (child) => visit(child, asked));
@@ -143,11 +153,11 @@ describe("what was found (health)", () => {
     expect(found.launchers.map((f) => rel(f))).toContain(
       "src/lib/workers/html-render/native.ts",
     );
-    // HTML and webpage, EPUB, Translate; more may come, and not many.
+    // HTML and webpage, EPUB, Translate, SVG; more may come, and not many.
     expect(
       found.printers.length,
       found.printers.map((f) => rel(f)).join(", "),
-    ).toBeGreaterThanOrEqual(3);
+    ).toBeGreaterThanOrEqual(4);
     expect(found.printers.length).toBeLessThan(12);
     // Whatever the runner can be asked for, somebody was seen asking.
     expect(found.methods).toEqual(METHODS);
@@ -221,11 +231,25 @@ describe("the detector itself (controls)", () => {
       "wrapper",
       `export const d = (r: any) => ({ renderSite: (s: any) => r.renderSite(s) });`,
     );
-    const seen = look([silent, half, importer, wrapper]);
-    expect(seen.printers).toEqual([silent, half]);
+    const runner = fixture(
+      "runner",
+      `export function make(work: any) {
+         async function withBrowser(w: any) { return w(); }
+         async function render() { return withBrowser(work); }
+         return { withBrowser, render };
+       }`,
+    );
+    const inTurn = fixture(
+      "runner-and-tool",
+      `function withBrowser() {}
+       export const e = (r: any) => (withBrowser(), r.withBrowser());`,
+    );
+    const seen = look([silent, half, importer, wrapper, runner, inTurn]);
+    expect(seen.printers).toEqual([silent, half, inTurn]);
     expect(seen.undecided).toEqual([
       { file: silent, method: "renderPackage", asked: false },
       { file: half, method: "renderUrl", asked: false },
+      { file: inTurn, method: "withBrowser", asked: false },
     ]);
   });
 });

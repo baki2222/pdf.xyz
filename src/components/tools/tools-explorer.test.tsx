@@ -524,8 +524,9 @@ describe("ToolsExplorer: the unsupported-format answer, as rendered", () => {
     // ≥ 10 until 2026-11-04, when ODT, RTF, ODS and ODP became formats the
     // Office to PDF tools take; ≥ 7 until later that day, when TIFF became a
     // format JPG / PNG to PDF take; ≥ 6 until 2026-11-06, when EPUB became a
-    // format EPUB to PDF takes.
-    expect(texts.length).toBeGreaterThanOrEqual(5);
+    // format EPUB to PDF takes; ≥ 5 until 2026-12-27, when SVG became a
+    // format SVG to PDF takes.
+    expect(texts.length).toBeGreaterThanOrEqual(4);
     UNSUPPORTED_FORMATS.forEach((format, i) => {
       const onlyIn = UNSUPPORTED_ANSWERS[format];
       if (!onlyIn.onlyIn) expect(texts[i]).toMatch(/^No tool here opens /);
@@ -542,23 +543,32 @@ describe("ToolsExplorer: the unsupported-format answer, as rendered", () => {
     expect(DEFERRAL.test("No tool here takes HEIC files yet.")).toBe(true);
   });
 
-  it("a format a tool makes leads with that tool, not with a refusal", async () => {
-    expect(MADE).toEqual(["SVG"]);
-    for (const format of MADE) {
-      const maker = tools.find((t) => t.name.endsWith(` to ${format}`))!;
-      for (const query of [format.toLowerCase(), `pdf to ${format}`]) {
-        window.history.replaceState(
-          null,
-          "",
-          `/tools?q=${encodeURIComponent(query)}`,
-        );
-        const view = render(<ToolsExplorer loadEngine={engineNow} />);
-        await settle();
-        expect(screen.queryByText(/No tool here opens/), query).toBeNull();
-        const first = view.container.querySelector('a[href^="/tools/"]');
-        expect(first, query).toHaveAttribute("href", `/tools/${maker.slug}`);
-        view.unmount();
-      }
+  // INVERTED 2026-12-27: SVG was the one format a tool made and none opened,
+  // so ?q=svg had to lead with its maker. SVG to PDF opens it now, and no
+  // such format is left.
+  it("a format one tool makes and another opens leads with the right one, never a refusal", async () => {
+    expect(MADE).toEqual([]);
+    for (const [query, slug] of [
+      ["pdf to SVG", "pdf-to-svg"],
+      ["SVG to pdf", "svg-to-pdf"],
+      ["svg", null],
+    ] as const) {
+      window.history.replaceState(
+        null,
+        "",
+        `/tools?q=${encodeURIComponent(query)}`,
+      );
+      const view = render(<ToolsExplorer loadEngine={engineNow} />);
+      await settle();
+      expect(screen.queryByText(/No tool here opens/), query).toBeNull();
+      const first = view.container
+        .querySelector('a[href^="/tools/"]')
+        ?.getAttribute("href");
+      expect(
+        slug ? [`/tools/${slug}`] : ["/tools/pdf-to-svg", "/tools/svg-to-pdf"],
+        query,
+      ).toContain(first);
+      view.unmount();
     }
   });
 

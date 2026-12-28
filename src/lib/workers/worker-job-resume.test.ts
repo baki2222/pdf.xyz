@@ -47,6 +47,8 @@ const INPUT = {
   filename: "in.pdf",
   bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
   contentType: "application/pdf",
+  // SVG to PDF sends several (2026-12-27).
+  files: [new File([new Uint8Array([0x3c])], "in.svg")],
   tool: "word-to-pdf",
   options: { languages: ["eng"], outputMode: "pdf", redoOcr: false },
   password: "pw",

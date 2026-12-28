@@ -143,6 +143,7 @@ const UNREACHED_TOOL_HOW_2026_11_10 = [
   "png-to-pdf",
   "html-to-pdf",
   "epub-to-pdf",
+  "svg-to-pdf",
   "webpage-to-pdf",
   "markdown-to-pdf",
   "text-to-pdf",

@@ -111,7 +111,8 @@ const ANTICIPATED_RULES: readonly { rule: WallClockRule; why: string }[] = [
  */
 const BOUNDS = {
   vitest: [1200, 2000],
-  e2e: [80, 200],
+  // 201 on 2026-12-28, one spec for each new tool or cure; was [80, 200].
+  e2e: [80, 300],
   support: [150, 450],
   // 27 on 2026-11-21 (fakes, corpora, probe builders): a module only the
   // corpus imports. Zero would mean the reverse index went blind.
@@ -187,7 +188,7 @@ describe.skipIf(MODE)("the corpus is derived, plausible, and printed", () => {
     expect(audit.vitest.setupFiles).toContain("src/tests/setup.ts");
   });
 
-  it("Playwright's own --list, between 80 and 200 specs, equal both ways to a readdir by the default testMatch", () => {
+  it("Playwright's own --list, between 80 and 300 specs, equal both ways to a readdir by the default testMatch", () => {
     console.log(
       `e2e specs (${audit.e2e.listed.length}):\n  ${audit.e2e.listed.join("\n  ")}`,
     );

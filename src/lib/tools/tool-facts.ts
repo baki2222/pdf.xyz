@@ -971,6 +971,18 @@ const FACTS: Record<string, readonly ToolFact[]> = {
       value: `Links, bookmarks, form fields and layers. A scanned page stays a picture. For pixels, use ${toolName("pdf-to-png")}.`,
     },
   ],
+  "svg-to-pdf": [
+    {
+      label: "Output",
+      value:
+        "One PDF with a page for each drawing. Lines stay lines, text stays text you can select, and photos inside the file keep their pixels.",
+    },
+    {
+      label: "Not kept",
+      value:
+        "Links you can click, scripts and movement. Pictures and fonts that the file only links to are not fetched, and the result names them.",
+    },
+  ],
   "verify-pdf-signatures": [
     {
       label: "Signature types",

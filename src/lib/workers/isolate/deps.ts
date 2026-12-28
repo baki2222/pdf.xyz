@@ -68,6 +68,9 @@ import {
 } from "../pdf-to-svg/engine";
 import { SVG_LIMITS } from "../pdf-to-svg/limits";
 import { pdfToSvgDeps, type PdfToSvgSeams } from "../pdf-to-svg/native";
+import type { SvgToPdfDeps } from "../svg-to-pdf/engine";
+import type { JoinedDrawings } from "../svg-to-pdf/join";
+import { nativeSvgToPdfDeps } from "../svg-to-pdf/native";
 import type { TranslateDeps } from "../translate/engine";
 import { translateDeps } from "../translate/native";
 import type { RenderTranslationArgs } from "../translate/pdf-render";
@@ -667,6 +670,33 @@ export function isolatedEpubRenderDeps(
         ...fieldsOf<Omit<JoinedBook, "bytes">>(outcome.value, {
           pages: "number",
           bookmarks: "number",
+        }),
+        bytes: fileOf(outcome),
+      };
+    }),
+  };
+}
+
+/** SVG to PDF: the printed drawings, cut to size and joined in one child. */
+export function isolatedSvgToPdfDeps(
+  env: Env = process.env,
+  seams: IsolationSeams = {},
+): SvgToPdfDeps {
+  const plain = nativeSvgToPdfDeps(env);
+  const { limits } = plain;
+  if (!isolationAvailable()) return { ...(limits ? { limits } : {}) };
+  return {
+    ...plain,
+    join: inChild(async (job, parts, signal) => {
+      const outcome = await answered(
+        { task: "svg-join", args: job },
+        parts,
+        run(env, seams, signal),
+      );
+      return {
+        ...fieldsOf<Omit<JoinedDrawings, "bytes">>(outcome.value, {
+          pages: "number",
+          ink: "object",
         }),
         bytes: fileOf(outcome),
       };

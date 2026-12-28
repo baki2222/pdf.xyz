@@ -138,11 +138,12 @@ const NOTES: readonly RankNote[] = [
     answer: unsupportedAnswer("ZIP", index),
   },
   // EPUB was here, as the answer with no way in, until 2026-11-06, when
-  // EPUB to PDF began taking it; SVG holds its place in the corpus.
+  // EPUB to PDF began taking it; SVG held its
+  // place until 2026-12-27 and SVG to PDF; AVIF holds it now.
   {
     kind: "unsupported",
-    format: "SVG",
-    answer: unsupportedAnswer("SVG", index),
+    format: "AVIF",
+    answer: unsupportedAnswer("AVIF", index),
   },
   {
     kind: "over-ceiling",

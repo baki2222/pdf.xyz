@@ -53,6 +53,9 @@ export const TableExtractWorkerPanel = dynamic(
 export const PdfToSvgWorkerPanel = dynamic(
   () => import("./pdf-to-svg-worker-panel"),
 );
+export const SvgToPdfWorkerPanel = dynamic(
+  () => import("./svg-to-pdf-worker-panel"),
+);
 export const RequestSignaturesWorkerPanel = dynamic(
   () => import("./request-signatures-worker-panel"),
 );

@@ -347,3 +347,46 @@ describe("image-loading workflows free the runner disk before building", () => {
     expect(positions(yaml).firstLoad).toBeGreaterThan(-1);
   });
 });
+
+/*
+ * pnpm in our images is corepack's: it is fetched when it is first asked for.
+ * On 2026-12-28 a proof that ran with `--network none` was started by pnpm and
+ * failed before its first line, on the PR and nowhere else.
+ */
+describe("a container without a network is not asked to fetch its starter", () => {
+  /** Every `docker run` of a workflow, on one line each, comments left out. */
+  const runs = (yaml: string) =>
+    yaml
+      .replace(/^\s*#.*$/gm, "")
+      .replace(/\\\r?\n\s*/g, " ")
+      .split("\n")
+      .filter((line) => /\bdocker run\b/.test(line));
+  const offline = (yaml: string) =>
+    runs(yaml).filter((line) => /--network[= ]none\b/.test(line));
+  const fetches = (line: string) => /\s(?:pnpm|npm|yarn|corepack)\s/.test(line);
+
+  it("finds the runs without a network (health check)", () => {
+    const all = workflowFiles().flatMap((rel) => runs(read(rel)));
+    expect(all.length).toBeGreaterThan(25);
+    expect(
+      workflowFiles().flatMap((rel) => offline(read(rel))).length,
+    ).toBeGreaterThanOrEqual(3);
+  });
+
+  it("none of them starts with a package manager", () => {
+    expect(
+      workflowFiles().flatMap((rel) => offline(read(rel)).filter(fetches)),
+    ).toEqual([]);
+  });
+
+  it("control: the line that failed is found, also when it is written on two", () => {
+    for (const line of [
+      "run: docker run --rm --network none image pnpm worker:x-proof",
+      "run: |\n  docker run --rm --network=none \\\n    image pnpm worker:x-proof",
+    ])
+      expect(offline(line).filter(fetches)).toHaveLength(1);
+    expect(offline("run: docker run --rm image pnpm worker:x-proof")).toEqual(
+      [],
+    );
+  });
+});

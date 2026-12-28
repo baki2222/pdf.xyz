@@ -460,7 +460,7 @@ export { PRINT_TO_PDF_OPTIONS };
 const INTERCEPT_ALL = { patterns: [{ urlPattern: "*" }] };
 
 /** Intercept on a session and on every frame/worker target under it. */
-async function instrument(
+export async function instrument(
   cdp: CdpConnection,
   sessionId: string,
   resume: boolean,
@@ -484,7 +484,10 @@ async function instrument(
  * render (a package must never print with scripts running); best effort for
  * a target under it, such as a worker, which has no Emulation domain.
  */
-async function noScripts(cdp: CdpConnection, sessionId: string): Promise<void> {
+export async function noScripts(
+  cdp: CdpConnection,
+  sessionId: string,
+): Promise<void> {
   await cdp.send(
     "Emulation.setScriptExecutionDisabled",
     { value: true },
@@ -501,7 +504,7 @@ const LOAD_SLICE_MS = 50;
 const LOAD_SLICE_WAIT_MS = 20;
 
 /** A page's clock, as a print needs it. */
-interface PageClock {
+export interface PageClock {
   /** Has the main frame started loading and not stopped? */
   isLoading: () => boolean;
   /** Give the page this much virtual time; resolves once it is spent. */
@@ -534,7 +537,7 @@ function watchLoadingFrames(cdp: CdpConnection): ReadonlySet<string> {
  * whose script writes into a frame and does not close it counts as loading
  * for ever, and Chromium prints it anyway.
  */
-async function printToPdf(
+export async function printToPdf(
   cdp: CdpConnection,
   sessionId: string,
   params: Record<string, unknown>,
@@ -580,10 +583,23 @@ async function printToPdf(
   return new Uint8Array(Buffer.concat(chunks));
 }
 
+/**
+ * One browser for a piece of work that drives its own pages, under the same
+ * launch, time limit, abort and clean-up as every render here
+ * (`../svg-to-pdf/render`). It decides nothing about the network: such work
+ * intercepts every request itself, as `drivePackage` does.
+ */
+export interface ChromiumWorkRunner {
+  withBrowser<T>(
+    signal: AbortSignal | undefined,
+    work: (cdp: CdpConnection) => Promise<T>,
+  ): Promise<T>;
+}
+
 export function createNativeChromiumPdfRunner(
   config: NativeHtmlRenderConfig,
   seams: ChromiumSeams = {},
-): ChromiumPdfRunner & ChromiumPackageRunner {
+): ChromiumPdfRunner & ChromiumPackageRunner & ChromiumWorkRunner {
   const launch = seams.launch ?? defaultChromiumLaunch;
   const fs = seams.fs ?? defaultFs;
   const baseTmp = config.tmpDir ?? tmpdir();
@@ -1325,6 +1341,7 @@ export function createNativeChromiumPdfRunner(
   }
 
   return {
+    withBrowser,
     renderPackage(pkg, run: RunControl = {}) {
       return withBrowser(run.signal, (cdp) => drivePackage(cdp, pkg));
     },

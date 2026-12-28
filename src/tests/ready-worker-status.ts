@@ -39,6 +39,7 @@ export const READY_WORKER_STATUS: WorkerStatus = {
   // Bank Statement to Excel's page runs only with it (2026-12-26).
   bankStatement: true,
   pdfToSvg: true,
+  svgToPdf: true,
   ai: resolveAiReadiness({
     PDFXYZ_AI_PROVIDER: "openai",
     PDFXYZ_AI_MODEL: "gpt-5.6-luna",

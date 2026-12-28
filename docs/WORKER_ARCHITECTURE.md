@@ -398,8 +398,8 @@ out, whose files this worker makes itself.
 
 ### Printing with Chromium: one browser a job, and its limits
 
-HTML to PDF, Webpage to PDF, EPUB to PDF and the PDF of a translation all print
-through `withBrowser` in `src/lib/workers/html-render/native.ts`: one browser for the
+HTML to PDF, Webpage to PDF, EPUB to PDF, SVG to PDF and the PDF of a translation all
+print through `withBrowser` in `src/lib/workers/html-render/native.ts`: one browser for the
 job, ended with SIGKILL on every path out of it, whatever the page did.
 
 | Limit          | Default | Variable                              |
@@ -413,8 +413,10 @@ job, ended with SIGKILL on every path out of it, whatever the page did.
   under it hold together, read from `/proc` ten times a second. Where it cannot be read
   (not Linux) nothing is limited. It cannot be turned off: a caller or an environment
   that names no number gets the default.
-- **What the job becomes.** Past the memory limit an HTML file, a ZIP, a webpage and a
-  book are refused at once and for good, each in its own words. A translation is
+- SVG to PDF has a number of its own, 4 GB (`PDFXYZ_SVG_MAX_MEMORY_BYTES`), and counts a
+  drawing's parts before it draws it.
+- **What the job becomes.** Past the memory limit an HTML file, a ZIP, a webpage, a
+  drawing and a book are refused at once and for good, each in its own words. A translation is
   delivered without its PDF, as after the time limit, with its tokens counted.
 - **The number.** A worker runs one job at a time, so one such browser is there at once.
   The rest of the host is for the daemon, its spares, the malware scanner and the small
@@ -1019,7 +1021,7 @@ Each job runs in an isolated temporary directory/container. Recommended processo
 - No document contents in logs.
 - Strict timeout and memory limits.
 - No arbitrary file paths in requests or outputs.
-- Chromium renders (HTML and webpage to PDF) have no network of their own: every request is fulfilled by the worker after a public-address check, and uploaded HTML is never read from `file://`. No other processor is network-isolated today — the worker process reaches storage, the queue and AI providers by design.
+- Chromium renders (HTML, webpage, EPUB and SVG to PDF) have no network of their own: every request is fulfilled by the worker after a public-address check, and uploaded HTML is never read from `file://`. No other processor is network-isolated today — the worker process reaches storage, the queue and AI providers by design.
 - Signed, expiring download URLs.
 - Idempotency keys for retry-safe job creation.
 

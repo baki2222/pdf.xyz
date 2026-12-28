@@ -401,7 +401,7 @@ describe("the search result's location claim is the tool's mode", () => {
  */
 /** Local claims the title check does not need, spelled as the body spells them. */
 const STAYS_LOCAL =
-  /\b(?:uploads nothing|never leaves|(?:does|do) not leave (?:your|the)|stays? on your (?:own )?device|(?:not|never) sent to pdf\.xyz|no copy sent)\b/i;
+  /\b(?:uploads nothing|never leaves?|(?:does|do) not leave (?:your|the)|stays? on your (?:own )?device|(?:not|never) sent to pdf\.xyz|no copy sent)\b/i;
 const RUNS_LOCALLY_BODY =
   /\b(?:in your browser|in-browser|on your (?:own )?device|by your own browser|browser tab|locally)\b/i;
 /** A negation just before a location phrase: "does not run in your browser". */
@@ -623,6 +623,12 @@ describe("the body's location claims are the tool's mode", () => {
     expect(bodyLocationProblems(protect, protect.processing, mutated)).toEqual([
       'says the work stays local, but "server" has no browser path: Your file is never uploaded; it stays on your device.',
     ]);
+    // Several files, as SVG to PDF says it: "never leaves" alone missed it.
+    expect(
+      bodyLocationProblems(protect, "server", [
+        "Your files never leave your computer.",
+      ]),
+    ).toHaveLength(1);
     // A named tool that does NOT support the claim is no cover for it.
     expect(
       bodyLocationProblems(protect, "server", [

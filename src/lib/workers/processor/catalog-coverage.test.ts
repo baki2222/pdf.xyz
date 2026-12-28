@@ -45,6 +45,7 @@ describe("catalog ↔ processor registry coverage", () => {
     officeConversion: {},
     pdfOfficeExport: {},
     pdfToSvg: {},
+    svgToPdf: {},
     tableExtract: {},
     requestSignatures: {},
     summarize: {},

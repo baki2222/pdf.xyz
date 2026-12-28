@@ -242,7 +242,8 @@ test("a changed choice takes the finished file away", async ({ page }) => {
 });
 
 test("the search for it leads to it", async ({ page }) => {
-  for (const query of ["pdf to svg", "svg", "cricut"]) {
+  // "svg" alone was here until 2026-12-27: SVG to PDF is as good an answer.
+  for (const query of ["pdf to svg", "cricut"]) {
     await page.goto(`/tools?q=${encodeURIComponent(query)}`);
     const matches = page.locator("[data-chunk] a[href^='/tools/']");
     await expect(matches.first()).toHaveAttribute("href", "/tools/pdf-to-svg");
