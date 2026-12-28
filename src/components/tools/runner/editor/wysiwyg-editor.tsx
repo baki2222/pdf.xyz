@@ -115,7 +115,6 @@ import {
   quadsBounds,
   selectTextQuads,
   type GlyphMetric,
-  type TextMarkup,
 } from "@/lib/pdf/editor/markup";
 import {
   STICKY_ICON,
@@ -158,6 +157,7 @@ import {
   usePushedLines,
   type PushedLines,
 } from "./pushed-lines";
+import { afterPlacing, markPressed, TEXT_MARKUP_TOOLS } from "./mark-tools";
 import { textEditNote } from "./text-edit-note";
 import { HitArea, ObjectShape } from "./object-svg";
 import { PageCanvas } from "./page-canvas";
@@ -285,16 +285,6 @@ const PLACING: ReadonlySet<Tool> = new Set([
   "field-dropdown",
   "field-radio",
   "field-signature",
-]);
-
-/** The text-markup tools, and the markup each places (`markup.ts`). */
-const TEXT_MARKUP_TOOLS: ReadonlyMap<Tool, TextMarkup> = new Map<
-  Tool,
-  TextMarkup
->([
-  ["highlight", "highlight"],
-  ["underline", "underline"],
-  ["strikeout", "strikeout"],
 ]);
 
 /**
@@ -2329,8 +2319,10 @@ export function WysiwygEditor({
               scale >=
             4;
           let obj = previewOf(d.id) ?? null;
-          // A click on a word marks that word.
+          // A click on a word marks that word, and on a mark picks it.
           if (!dragged) {
+            const mark = markPressed(d.tool, s.objects, d.page, d.start);
+            if (mark) return dispatch({ type: "select", ids: [mark.id] });
             obj = markSelectedText(
               d.tool,
               d.page,
@@ -2372,8 +2364,7 @@ export function WysiwygEditor({
           if (!obj || unseen)
             return dispatch({ type: "preview", objects: null });
           commitAdd(obj, `${describeObject(obj).split(" on ")[0]} added`);
-          dispatch({ type: "tool", tool: "select" });
-          dispatch({ type: "select", ids: [obj.id] });
+          afterPlacing(d.tool, obj.id).forEach(dispatch);
           return;
         }
         case "ink": {
