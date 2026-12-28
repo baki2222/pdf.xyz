@@ -1001,12 +1001,14 @@ export async function extractPdfText(
   loadReader: PdfTextReader = loadPdfjs,
   /** See {@link PageReadControl}: PDF to Text's range, progress and cancel. */
   control?: PageReadControl,
+  /** See {@link PageAlsoRead}. */
+  alsoRead?: PageAlsoRead,
 ): Promise<ExtractedPdfText> {
   const { pageCount, pages } = await readPageTextItems(
     bytes,
     textPage,
     loadReader,
-    undefined,
+    alsoRead,
     control,
   );
   return assembleExtraction(pageCount, pages);

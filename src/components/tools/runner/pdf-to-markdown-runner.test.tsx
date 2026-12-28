@@ -133,6 +133,7 @@ describe("PDF to Markdown's preview", () => {
       linkCount: 0,
       tableCount: 0,
       removedLineCount: 0,
+      formAnswers: 0,
     }));
     renderEditor(2);
     fireEvent.click(screen.getByRole("button", { name: /Create Markdown/ }));

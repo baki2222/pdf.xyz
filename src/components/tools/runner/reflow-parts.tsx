@@ -5,11 +5,8 @@
  * it is and can be stopped, and the notes on a result.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import Link from "next/link";
-import { TriangleAlert } from "lucide-react";
 import { announceOutcome } from "@/components/a11y/live-region";
 import {
-  formAnswersNote,
   lettersNote,
   picturesLeftOutNote,
   type ReflowLosses,
@@ -17,6 +14,7 @@ import {
 // Type-only: the reader loads when a run starts, not with the page.
 import type { ReflowStep } from "@/lib/pdf/reflow-read";
 import { buttonVariants } from "@/components/ui/button";
+import { FormAnswersNote, LossNote } from "./form-answers-note";
 import { ErrorNote, RunButton, useAsyncRun } from "./runner-kit";
 import { RunBar } from "./run-bar";
 
@@ -135,37 +133,11 @@ export function ReflowNotes({
 }: {
   result: { losses: ReflowLosses; picturesLeftOut: number };
 }) {
-  const answers = formAnswersNote(losses.formAnswers);
   return (
     <>
-      <Note>{lettersNote(losses)}</Note>
-      <Note>
-        {answers && (
-          <>
-            {answers}{" "}
-            <Link
-              href="/tools/flatten-pdf"
-              className="font-semibold underline underline-offset-2"
-            >
-              Open Flatten PDF
-            </Link>
-          </>
-        )}
-      </Note>
-      <Note>{picturesLeftOutNote(picturesLeftOut)}</Note>
+      <LossNote>{lettersNote(losses)}</LossNote>
+      <FormAnswersNote count={losses.formAnswers} />
+      <LossNote>{picturesLeftOutNote(picturesLeftOut)}</LossNote>
     </>
-  );
-}
-
-function Note({ children }: { children: ReactNode }) {
-  if (!children) return null;
-  return (
-    <div
-      role="status"
-      className="border-warn/40 bg-warn/10 text-warn rounded-panel flex items-start gap-3 border px-4 py-3.5 text-sm"
-    >
-      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <p className="leading-relaxed">{children}</p>
-    </div>
   );
 }

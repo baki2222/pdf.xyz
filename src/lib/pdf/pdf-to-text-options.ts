@@ -22,6 +22,8 @@
  * only optional parameters (it is shared by Compare, Redact and the AI tools).
  */
 import { outputName } from "./files";
+import { answeredFields } from "./form-answers";
+import { rethrowPartMissing } from "./part-missing";
 import { loadPdfjs } from "./pdfjs";
 import {
   extractPdfText,
@@ -45,6 +47,8 @@ export interface PdfToTextOptions {
 export interface PdfToTextResult extends ExtractedPdfText {
   /** Pages that could not be read, each marked in the text. */
   unreadable: number[];
+  /** Filled form fields on the pages read: their answers are not in the text. */
+  formAnswers: number;
 }
 
 /** The line before each page when markers are on: "--- Page 3 ---". */
@@ -83,12 +87,27 @@ export async function extractTextWithOptions(
   loadReader: PdfTextReader = loadPdfjs,
 ): Promise<PdfToTextResult> {
   const failures = new Map<number, unknown>();
-  const read = await extractPdfText(bytes, loadReader, {
-    ...(options.pages ? { pages: options.pages } : {}),
-    ...(options.onPage ? { onPage: options.onPage } : {}),
-    ...(options.signal ? { signal: options.signal } : {}),
-    onPageError: (pageNumber, error) => failures.set(pageNumber, error),
-  });
+  const answered = answeredFields();
+  const read = await extractPdfText(
+    bytes,
+    loadReader,
+    {
+      ...(options.pages ? { pages: options.pages } : {}),
+      ...(options.onPage ? { onPage: options.onPage } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+      onPageError: (pageNumber, error) => failures.set(pageNumber, error),
+    },
+    async (page) => {
+      // A form that cannot be read costs its count, never the page's text.
+      const annotations = await page
+        .getAnnotations({ intent: "display" })
+        .catch((err: unknown) => {
+          rethrowPartMissing(err);
+          return [];
+        });
+      answered.add(annotations);
+    },
+  );
   const unreadable = [...failures.keys()];
   // Nothing at all could be read: the document's failure, as it always was.
   if (read.pages.length > 0 && unreadable.length === read.pages.length)
@@ -127,5 +146,6 @@ export async function extractTextWithOptions(
     characterCount: text.length,
     hasText,
     unreadable,
+    formAnswers: answered.count,
   };
 }

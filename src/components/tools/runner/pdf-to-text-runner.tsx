@@ -52,9 +52,13 @@ import {
   OCR_TOOL_HREF,
   OCR_TOOL_NAME,
 } from "./no-text-note";
+import { FormAnswersNote } from "./form-answers-note";
 
-/** What the runner's extraction returns; `unreadable` from the real one. */
-type Extracted = ExtractedPdfText & { unreadable?: number[] };
+/** What the runner's extraction returns; the rest from the real one. */
+type Extracted = ExtractedPdfText & {
+  unreadable?: number[];
+  formAnswers?: number;
+};
 type Extract = (
   bytes: Uint8Array,
   options?: PdfToTextOptions,
@@ -87,7 +91,7 @@ export function PdfToTextRunner({
   );
 }
 
-function PdfToTextEditor({
+export function PdfToTextEditor({
   pdf,
   onReset,
   extract,
@@ -217,6 +221,7 @@ function PdfToTextEditor({
             )}
             {empty.length > 0 && <EmptyPagesNote pages={empty} />}
             {result.unmapped > 0 && <UnmappedNote count={result.unmapped} />}
+            <FormAnswersNote count={result.formAnswers ?? 0} />
             {/* A named, focusable region: a keyboard can scroll it (axe
                 scrollable-region-focusable, found on the result 2026-11-17). */}
             <result.views.LongText
@@ -273,7 +278,10 @@ function PdfToTextEditor({
             </p>
           </div>
         ) : (
-          <NoSelectableTextNote />
+          <div className="flex flex-col gap-4">
+            <FormAnswersNote count={result.formAnswers ?? 0} madeFile={false} />
+            <NoSelectableTextNote />
+          </div>
         )}
       </ResultPanel>
     );
