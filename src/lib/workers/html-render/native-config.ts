@@ -74,6 +74,8 @@ export interface NativeHtmlRenderConfig {
   timeoutMs: number;
   maxInputBytes: number;
   maxOutputBytes: number;
+  /** Default {@link HTML_RENDER_MAX_RAW_BYTES}. */
+  maxRawBytes?: number;
   /** The most memory the browser and its processes may hold (`./memory-watch`). */
   maxMemoryBytes?: number;
   tmpDir?: string;

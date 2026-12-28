@@ -123,9 +123,9 @@ function jobError(run: HtmlRenderFailure): JobError {
         retryable: false,
       };
     case "over_budget":
-      // An uploaded page past the time budget or the output limit, or any
-      // page past the memory limit or too long to print in time, does it
-      // again on every attempt
+      // An uploaded page past the time budget, or any page past the output or
+      // the memory limit or too long to print in time, does it again on every
+      // attempt
       // (`RenderTimeoutError`, `RenderOutputTooLargeError`,
       // `RenderMemoryError`): final, so one job holds the worker for
       // one attempt, not three.
@@ -159,6 +159,7 @@ function toProcessorMeta(meta: HtmlRenderResultMeta): ProcessorMeta {
     source: meta.source,
     outputBytes: meta.outputBytes,
     ...(meta.inputBytes !== undefined ? { inputBytes: meta.inputBytes } : {}),
+    ...(meta.unpacked ? { unpacked: true } : {}),
   };
 }
 

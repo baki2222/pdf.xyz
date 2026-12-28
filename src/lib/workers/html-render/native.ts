@@ -513,7 +513,9 @@ export async function noScripts(
 export const MAX_TAGGED_ELEMENTS = 330_000;
 
 /** The page's own elements; one inside a frame is not counted. */
-const COUNT_ELEMENTS = 'document.getElementsByTagName("*").length';
+const COUNT_ELEMENTS =
+  // From the prototype: a form named "getElementsByTagName" hides the page's own.
+  'Document.prototype.getElementsByTagName.call(document, "*").length';
 
 /** Real time between two turns of the clock while a chosen wait runs. */
 const WAIT_TURN_MS = 50;
@@ -1063,9 +1065,13 @@ export function createNativeChromiumPdfRunner(
         ...plan.printParams(contentHeight),
         ...(untagged ? { generateTaggedPDF: false } : {}),
       },
-      HTML_RENDER_MAX_RAW_BYTES,
+      config.maxRawBytes ?? HTML_RENDER_MAX_RAW_BYTES,
       { isLoading: () => loading.has(mainFrameId), spend: spendVirtualTime },
-    );
+    ).catch((error: unknown) => {
+      if (error instanceof RenderOutputTooLargeError)
+        throw new RenderOutputTooLargeError(error.maxBytes, true);
+      throw error;
+    });
   }
 
   /**
@@ -1291,7 +1297,7 @@ export function createNativeChromiumPdfRunner(
     if (printed.byteLength === 0 || !looksLikePdf(printed))
       throw new Error("Chromium produced no usable PDF output.");
     // The browser and its memory are gone by now.
-    const bytes = await packPrintedPdf(printed, run.signal);
+    const bytes = await packPrintedPdf(printed, run.signal, run.onUnpacked);
     if (bytes.byteLength > config.maxOutputBytes)
       throw new RenderOutputTooLargeError(config.maxOutputBytes);
     return bytes;
@@ -1330,6 +1336,24 @@ export function createNativeChromiumPdfRunner(
     const died = proc.exited.then(() => {
       throw new Error("Chromium exited before the render finished.");
     });
+    // A page whose own process has crashed answers nothing more. Until
+    // 2026-12-28 its visitor waited for the time limit, and then read that the
+    // page was still loading or printing. A frame's process is not the page's.
+    const crashed = new Promise<never>((_, reject) => {
+      const pages = new Set<string | undefined>();
+      cdp.on(({ method, params, sessionId }) => {
+        const { targetInfo } = params as { targetInfo?: { type?: string } };
+        if (
+          method === "Target.attachedToTarget" &&
+          // Attached by us, not by a page that opened it.
+          sessionId === undefined &&
+          targetInfo?.type === "page"
+        )
+          pages.add(params.sessionId as string);
+        else if (method === "Inspector.targetCrashed" && pages.has(sessionId))
+          reject(new Error("the page crashed"));
+      });
+    });
     // The attempt lost its lease: stop waiting on Chromium at once. The
     // finally below kills it (SIGKILL) and removes the profile, as on a timeout.
     let onAbort: (() => void) | undefined;
@@ -1341,6 +1365,7 @@ export function createNativeChromiumPdfRunner(
     });
     deadline.catch(() => {});
     died.catch(() => {});
+    crashed.catch(() => {});
     aborted.catch(() => {});
     try {
       try {
@@ -1349,6 +1374,7 @@ export function createNativeChromiumPdfRunner(
           work(cdp, stage),
           deadline,
           died,
+          crashed,
           ...(memory ? [memory.exceeded] : []),
         ]);
       } catch (error) {

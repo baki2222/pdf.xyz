@@ -25,6 +25,7 @@ import {
   processorOk,
   type Processor,
   type ProcessorArtifact,
+  type ProcessorMeta,
 } from "../processor/types";
 import {
   defaultArtifactManifestGate,
@@ -62,6 +63,7 @@ function outputProcessor(
   id: string,
   tool: string,
   output: ProcessorArtifact[],
+  meta?: ProcessorMeta,
 ) {
   const calls: number[] = [];
   const processor: Processor = {
@@ -71,7 +73,7 @@ function outputProcessor(
     capability: () => ({ id, tools: [tool], ready: true, detail: "" }),
     process: async () => {
       calls.push(1);
-      return processorOk(output);
+      return processorOk(output, meta);
     },
   };
   return { processor, calls };
@@ -83,6 +85,8 @@ interface Opts {
   processorId?: string;
   retention?: RetentionPolicy;
   withReceipts?: boolean;
+  /** What the processor says of its run. */
+  meta?: ProcessorMeta;
 }
 
 function harness(output: ProcessorArtifact[], opts: Opts = {}) {
@@ -100,7 +104,12 @@ function harness(output: ProcessorArtifact[], opts: Opts = {}) {
       return base.writeArtifact(input);
     },
   };
-  const { processor, calls } = outputProcessor(processorId, tool, output);
+  const { processor, calls } = outputProcessor(
+    processorId,
+    tool,
+    output,
+    opts.meta,
+  );
   const registry = new ProcessorRegistry().register(processor);
 
   const slot = store.reserveSlot({
@@ -158,6 +167,28 @@ const pdfOut = (bytes = PDF): ProcessorArtifact => ({
   filename: "report-compressed.pdf",
   contentType: "application/pdf",
   bytes,
+});
+
+describe("a print the packer did not know", () => {
+  it("is one log line without the visitor's content, and the job completes", async () => {
+    for (const unpacked of [true, false]) {
+      const h = harness([pdfOut()], unpacked ? { meta: { unpacked } } : {});
+      await h.run();
+      expect(h.logs.filter((l) => l.event === "print_not_packed")).toEqual(
+        unpacked
+          ? [
+              {
+                event: "print_not_packed",
+                jobId: JOB_ID,
+                tool: "compress-pdf",
+                attempt: 1,
+              },
+            ]
+          : [],
+      );
+      expect(h.store.getJob(JOB_ID)?.status).toBe("completed");
+    }
+  });
 });
 
 describe("executor artifact-manifest gate — valid outputs publish", () => {

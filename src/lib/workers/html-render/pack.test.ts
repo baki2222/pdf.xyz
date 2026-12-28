@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { inflateSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { xrefEntryLimit } from "@/lib/pdf/xref-prescan";
 import {
   pdfObjects,
   printedObjects,
@@ -8,6 +9,8 @@ import {
   type PrintedParts,
 } from "@/tests/printed-pdf";
 import { openStepMeter } from "@/tests/step-meter";
+import { AttemptAbortedError } from "../attempt-abort";
+import { SLICE_MS } from "../breathe";
 import { packPrintedPdf } from "./pack";
 
 const text = (bytes: Uint8Array) => Buffer.from(bytes).toString("latin1");
@@ -26,10 +29,20 @@ async function ownObjects(bytes: Uint8Array) {
   };
 }
 
+afterEach(() => vi.restoreAllMocks());
+
+/** Every slice of work is used up at once, so every step gives a turn. */
+function everyStepIsLong() {
+  let at = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => (at += SLICE_MS));
+}
+
 describe("packing what Chromium printed", () => {
   it("is smaller, needs PDF 1.5, and holds the same objects under the same numbers", async () => {
     const pdf = printedPdf();
-    const packed = await packPrintedPdf(pdf);
+    const told = vi.fn();
+    const packed = await packPrintedPdf(pdf, undefined, told);
+    expect(told).not.toHaveBeenCalled();
     expect(packed.length).toBeLessThan(pdf.length / 2);
     expect(text(packed).slice(0, 9)).toBe("%PDF-1.5\n");
     const before = await pdfObjects(pdf);
@@ -94,6 +107,114 @@ describe("packing what Chromium printed", () => {
     }
   });
 
+  it("words of the format, brackets and any byte inside a string are only text", async () => {
+    const strings = [
+      "(\nendobj\n9 0 obj\n<</Length 3>> stream\nabc\nendstream\nendobj\n)",
+      "(\nxref\n0 2\ntrailer\nstartxref\n7\n%%EOF\n)",
+      "(a \\) >> ] \\\\)",
+      "(in (its (own)) pair)",
+      `(${Array.from({ length: 256 }, (_, i) => String.fromCharCode(i))
+        .join("")
+        .replace(/[()\\]/g, "\\$&")})`,
+      "<65 6E>",
+      "/endobj#20stream",
+    ];
+    const objects = [
+      ...printedObjects(3),
+      ...strings.map((s, i) => `${11 + i} 0 obj\n[${s} null]\nendobj\n`),
+      ...strings.map((s, i) => `${18 + i} 0 obj\n${s}\nendobj\n`),
+    ];
+    const pdf = printedPdf({ objects });
+    const packed = await packPrintedPdf(pdf);
+    expect(packed).not.toBe(pdf);
+    const before = await pdfObjects(pdf);
+    expect(Object.keys(before.objects)).toHaveLength(24);
+    expect(await ownObjects(packed)).toEqual(before);
+  });
+
+  it("holds them at each side of a full stream, and of a place that needs more bytes", async () => {
+    // Six of them are not tags, and one of those is a stream.
+    for (const values of [199, 200, 201, 400]) {
+      const pdf = printedPdf({ objects: printedObjects(values - 6) });
+      const packed = await packPrintedPdf(pdf);
+      expect(text(packed).match(/\/ObjStm/g)).toHaveLength(
+        Math.ceil(values / 200),
+      );
+      expect(await ownObjects(packed)).toEqual(await pdfObjects(pdf));
+    }
+    // A stream of `long` bytes puts what follows just before and past 2^16.
+    for (const long of [65_300, 65_536, 65_800]) {
+      const objects = printedObjects(60);
+      objects.push(
+        `68 0 obj\n<</Length ${long}>> stream\n${"%".repeat(long)}\nendstream\nendobj\n`,
+      );
+      const pdf = printedPdf({ objects });
+      const packed = await packPrintedPdf(pdf);
+      expect(packed).not.toBe(pdf);
+      expect(await ownObjects(packed)).toEqual(await pdfObjects(pdf));
+    }
+  });
+
+  it("gives everything else a turn in each part of the work", async () => {
+    const pdf = printedPdf({ objects: printedObjects(6000) });
+    const quiet = await packPrintedPdf(pdf);
+    everyStepIsLong();
+    let turns = 0;
+    let over = false;
+    const beat = () => {
+      turns += 1;
+      if (!over) setImmediate(beat);
+    };
+    setImmediate(beat);
+    expect(await packPrintedPdf(pdf)).toEqual(quiet);
+    over = true;
+    // 60 while the objects are read, 1 for the table and 2 for the list, and
+    // one for each piece of the new file (more than two a stream of objects).
+    expect(turns).toBeGreaterThan(60 + 3 + 2 * 31);
+  });
+
+  it("stops when the attempt has been told to, and never answers with a file", async () => {
+    const pdf = printedPdf({ objects: printedObjects(2000) });
+    everyStepIsLong();
+    // Whichever turn the word comes in.
+    for (const at of [0, 1, 5, 20, 30]) {
+      const attempt = new AbortController();
+      let turns = 0;
+      const beat = () => {
+        if (turns++ === at) attempt.abort();
+        else setImmediate(beat);
+      };
+      if (at === 0) attempt.abort();
+      else setImmediate(beat);
+      await expect(
+        packPrintedPdf(pdf, attempt.signal),
+        `turn ${at}`,
+      ).rejects.toBeInstanceOf(AttemptAbortedError);
+    }
+  });
+
+  it("a file our own tools would then refuse stays as it was", async () => {
+    const small = (count: number) => {
+      let at = 15;
+      const places: string[] = [];
+      const objects = Array.from({ length: count }, (_, i) => {
+        const object = `${i + 1} 0 obj\n0\nendobj\n`;
+        places.push(`${String(at).padStart(10, "0")} 00000 n \n`);
+        at += object.length;
+        return object;
+      }).join("");
+      return bytesOf(
+        `%PDF-1.4\n%abcd\n${objects}xref\n0 ${count + 1}\n0000000000 65535 f \n${places.join("")}trailer\n<</Size ${count + 1}\n/Root 1 0 R>>\nstartxref\n${at}\n%%EOF\n`,
+      );
+    };
+    // Chromium has never printed so many objects in so few bytes.
+    const most = xrefEntryLimit(0);
+    const dense = small(most);
+    expect(await packPrintedPdf(dense)).toBe(dense);
+    const fewer = small(1000);
+    expect((await packPrintedPdf(fewer)).length).toBeLessThan(fewer.length / 3);
+  });
+
   /** One thing each that Chromium does not write. */
   const swap = (from: string, to: string): PrintedParts => ({
     objects: printedObjects().map((o) => o.replace(from, to)),
@@ -151,7 +272,10 @@ describe("packing what Chromium printed", () => {
 
   it.each(Object.keys(unusual))("%s: the bytes as they were", async (name) => {
     const pdf = unusual[name]!();
-    expect(await packPrintedPdf(pdf)).toBe(pdf);
+    let told = 0;
+    expect(await packPrintedPdf(pdf, undefined, () => (told += 1))).toBe(pdf);
+    // The daemon's log hears of each shape, and not of a file that is small.
+    expect(told).toBe(name === "nothing to gain" ? 0 : 1);
   });
 
   it("200 files with something changed in them: as they were, or the same objects", async () => {

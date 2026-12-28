@@ -97,10 +97,28 @@ export class RenderTimeoutError extends Error {
  * review round 3, 2026-11-14) — so {@link runHtmlToPdf} makes it final.
  */
 export class RenderOutputTooLargeError extends Error {
-  constructor(readonly maxBytes: number) {
+  constructor(
+    readonly maxBytes: number,
+    /** Chromium's own bytes were over their bound: never packed, so its size for a visitor is not known. */
+    readonly unpacked = false,
+  ) {
     super("Chromium output exceeds the size limit.");
     this.name = "RenderOutputTooLargeError";
   }
+}
+
+/**
+ * What the user reads when Chromium's own PDF is past the bound on what the
+ * worker holds. It names no size: the packed file might have been under the
+ * published limit.
+ */
+export function printTooLargeMessage(zip: boolean): string {
+  return `This ${zip ? "ZIP's page" : "HTML file"} makes a larger PDF than our server can work on, so nothing was converted and it is not tried again. Split it into shorter pages, or use smaller pictures, convert each one, and join the PDFs with Merge PDF.`;
+}
+
+/** The same two for a webpage, which its visitor cannot change. */
+export function webpageOutputTooLargeMessage(maxBytes?: number): string {
+  return `${maxBytes === undefined ? "This webpage makes a larger PDF than our server can work on" : `The PDF of this webpage came out larger than ${describeByteCeiling(maxBytes)}, the most Webpage to PDF returns`}, so nothing was converted and it is not tried again. If the site has a shorter or a print version of the page, try that address.`;
 }
 
 /** What the user reads when an uploaded page prints past the output limit. */
@@ -188,6 +206,8 @@ export function isRetryableWebpageFetch(failure: WebpageFetchFailure): boolean {
 export interface RenderRun extends RunControl {
   /** Called when the page is printed without tags (`MAX_TAGGED_ELEMENTS`). */
   onUntagged?: () => void;
+  /** Called when the PDF is not of the shape `./pack` knows, and stays large. */
+  onUnpacked?: () => void;
 }
 
 export interface ChromiumPdfRunner {
@@ -258,6 +278,8 @@ export interface HtmlRenderResultMeta {
   outputBytes: number;
   /** Printed without the tags a screen reader uses: the page is too long. */
   untagged?: true;
+  /** Not packed, because Chromium wrote a shape `./pack` does not know. */
+  unpacked?: true;
 }
 
 export type HtmlRenderRun =
@@ -274,8 +296,8 @@ export type HtmlRenderRun =
     }
   | { ok: false; kind: "failed"; message: string }
   /**
-   * An uploaded page past the time budget or the output limit, or any page
-   * past the memory limit or still being printed at the time limit: final,
+   * An uploaded page past the time budget, or any page past the output or the
+   * memory limit or still being printed at the time limit: final,
    * never retried.
    */
   | { ok: false; kind: "over_budget"; message: string }
@@ -294,19 +316,15 @@ const unsupported = (): HtmlRenderRun => ({
     "HTML/Webpage conversion requires the native Chromium renderer, which is not installed in this environment.",
 });
 
-function validateOutput(
-  output: Uint8Array,
-  deps: HtmlRenderDeps,
-): HtmlRenderRun | undefined {
-  const maxOutput = deps.limits?.maxOutputBytes;
-  if (maxOutput !== undefined && output.byteLength > maxOutput) {
-    return {
-      ok: false,
-      kind: "failed",
-      message: "The renderer output exceeds the worker size limit.",
-    };
-  }
-  return undefined;
+/** The way for a render to say what became of its PDF, and what it said. */
+function toldOf(signal: AbortSignal | undefined) {
+  const meta: Pick<HtmlRenderResultMeta, "untagged" | "unpacked"> = {};
+  const run: RenderRun = {
+    ...signalOption(signal),
+    onUntagged: () => (meta.untagged = true),
+    onUnpacked: () => (meta.unpacked = true),
+  };
+  return { run, meta };
 }
 
 /**
@@ -362,16 +380,12 @@ export async function runHtmlToPdf(
       };
   }
   let output: Uint8Array;
-  let untagged = false;
-  const run: RenderRun = {
-    ...signalOption(signal),
-    onUntagged: () => (untagged = true),
-  };
+  const told = toldOf(signal);
   try {
     output =
       site && deps.chromium.renderSite
-        ? await deps.chromium.renderSite(site, options, run)
-        : await deps.chromium.renderHtml(input, options, run);
+        ? await deps.chromium.renderSite(site, options, told.run)
+        : await deps.chromium.renderHtml(input, options, told.run);
   } catch (error) {
     rethrowIfAttemptAbort(error);
     if (error instanceof RenderTimeoutError)
@@ -384,11 +398,9 @@ export async function runHtmlToPdf(
       return {
         ok: false,
         kind: "over_budget",
-        message: renderOutputTooLargeMessage(
-          // Not the bound on Chromium's own bytes, which no page names.
-          deps.limits?.maxOutputBytes ?? error.maxBytes,
-          site !== undefined,
-        ),
+        message: error.unpacked
+          ? printTooLargeMessage(site !== undefined)
+          : renderOutputTooLargeMessage(error.maxBytes, site !== undefined),
       };
     if (error instanceof RenderMemoryError)
       return {
@@ -425,7 +437,7 @@ export async function runHtmlToPdf(
       source: site ? "zip" : "html",
       inputBytes: input.byteLength,
       outputBytes: output.byteLength,
-      ...(untagged ? { untagged: true as const } : {}),
+      ...told.meta,
     },
   };
 }
@@ -448,14 +460,9 @@ export async function runWebpageToPdf(
   }
   if (!deps.chromium) return unsupported();
   let output: Uint8Array;
-  let untagged = false;
+  const told = toldOf(signal);
   try {
-    output = await deps.chromium.renderUrl(
-      url,
-      options,
-      { ...signalOption(signal), onUntagged: () => (untagged = true) },
-      capture,
-    );
+    output = await deps.chromium.renderUrl(url, options, told.run, capture);
   } catch (error) {
     rethrowIfAttemptAbort(error);
     // What the SITE did reaches the user; until 2026-09 every error here,
@@ -477,6 +484,16 @@ export async function runWebpageToPdf(
         kind: error.printing ? "over_budget" : "failed",
         message: webpageTimeoutMessage(error),
       };
+    // As large the next time (until 2026-12-28 it was tried three times, and
+    // its visitor read only that the page could not be rendered).
+    if (error instanceof RenderOutputTooLargeError)
+      return {
+        ok: false,
+        kind: "over_budget",
+        message: webpageOutputTooLargeMessage(
+          error.unpacked ? undefined : error.maxBytes,
+        ),
+      };
     // Final, unlike a page that was slow to load: a slow answer can be the site's
     // bad moment, but a page this large is this large again, and each attempt
     // would hold the most memory a job may have.
@@ -492,8 +509,13 @@ export async function runWebpageToPdf(
       message: "Chromium could not render this webpage.",
     };
   }
-  const outputError = validateOutput(output, deps);
-  if (outputError) return outputError;
+  const maxOutput = deps.limits?.maxOutputBytes;
+  if (maxOutput !== undefined && output.byteLength > maxOutput)
+    return {
+      ok: false,
+      kind: "over_budget",
+      message: webpageOutputTooLargeMessage(maxOutput),
+    };
   const validate = deps.validate ?? looksLikePdf;
   if (!(await validate(output))) {
     return {
@@ -509,7 +531,7 @@ export async function runWebpageToPdf(
       engine: HTML_RENDER_ENGINE,
       source: "url",
       outputBytes: output.byteLength,
-      ...(untagged ? { untagged: true as const } : {}),
+      ...told.meta,
     },
   };
 }

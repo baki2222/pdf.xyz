@@ -12,8 +12,11 @@ import {
   type WebpageFetchFailure,
 } from "../html-render/engine";
 
-/** No signal here; the way to be told that a page printed without tags. */
-const RUN = { onUntagged: expect.any(Function) };
+/** No signal here; the two ways to be told what became of the PDF. */
+const RUN = {
+  onUntagged: expect.any(Function),
+  onUnpacked: expect.any(Function),
+};
 
 const PDF = new TextEncoder().encode(
   "%PDF-1.7\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n",

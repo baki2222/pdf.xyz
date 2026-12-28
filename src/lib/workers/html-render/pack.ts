@@ -12,7 +12,10 @@
  * NEVER A WORSE FILE. It knows the one shape Chromium writes. At anything
  * else, or when the result is not smaller, the bytes come back as they were.
  */
-import { deflateSync } from "node:zlib";
+import { promisify } from "node:util";
+import { deflate } from "node:zlib";
+import { xrefEntryLimit } from "@/lib/pdf/xref-prescan";
+import { rethrowIfAttemptAbort, throwIfAttemptAborted } from "../attempt-abort";
 import { inTurns } from "../breathe";
 
 /**
@@ -142,8 +145,11 @@ function* readTable(pdf: Buffer): Generator<
   return { offsets, at, trailer: trailer[2]! };
 }
 
-const flate = (bytes: Buffer, entries: string) => {
-  const packed = deflateSync(bytes);
+/** Off the worker's one thread, which has a heartbeat to send meanwhile. */
+const deflated = promisify(deflate);
+
+const flate = async (bytes: Buffer, entries: string) => {
+  const packed = await deflated(bytes);
   return Buffer.concat([
     Buffer.from(
       `<<${entries}/Filter/FlateDecode/Length ${packed.length}>>stream\n`,
@@ -153,71 +159,43 @@ const flate = (bytes: Buffer, entries: string) => {
   ]);
 };
 
-/** A row of the new list: its kind, then what 7.5.8.3 gives that kind. */
-type Entry = readonly [kind: 0 | 1 | 2, a: number, b: number];
-const [KIND, A, B] = [1, 4, 2];
-const ROW = KIND + A + B;
+/** The value of object `n`, from here to there in the file. */
+interface Value {
+  n: number;
+  from: number;
+  to: number;
+}
 
-function* pack(pdf: Buffer): Generator<void, Buffer> {
-  const { offsets, at: tableAt, trailer } = yield* readTable(pdf);
-  const byPlace = offsets.map((_, n) => n).slice(1);
-  byPlace.sort((a, b) => offsets[a]! - offsets[b]!);
-  const start = offsets[byPlace[0]!]!;
-  const head = pdf.toString("latin1", 0, Math.min(start, 100));
-  need(start === head.length && /^%PDF-1\.[0-7]\n%[^\n]*\n$/.test(head));
-
-  const out: Buffer[] = [];
-  let size = 0;
-  const put = (piece: Buffer) => {
-    out.push(piece);
-    size += piece.length;
-  };
-  // 1.5 is the first version that has these streams.
-  const version = Math.max(5, Number(head[7]));
-  put(Buffer.from(`%PDF-1.${version}${head.slice(8)}`, "latin1"));
-
-  const rows: Entry[] = offsets.map(() => [0, 0, 65535]);
-  const add = (entry: Entry) => rows.push(entry) - 1;
-  let group: { n: number; from: number; to: number }[] = [];
-  const closeGroup = () => {
-    const stream = add([1, size, 0]);
-    let into = 0;
-    const list = group.map(({ n, from, to }, i) => {
-      rows[n] = [2, stream, i];
-      const place = `${n} ${into}`;
-      into += to - from + 1;
-      return place;
-    });
-    const index = Buffer.from(`${list.join(" ")}\n`);
-    const text = group.flatMap(({ from, to }) => [
-      pdf.subarray(from, to),
-      Buffer.from("\n"),
-    ]);
-    put(Buffer.from(`${stream} 0 obj\n`));
-    put(
-      flate(
-        Buffer.concat([index, ...text]),
-        `/Type/ObjStm/N ${group.length}/First ${index.length}`,
-      ),
-    );
-    group = [];
-  };
-
+/**
+ * Every object, in the order they stand in. A stream goes to `stream` with
+ * all its bytes; the values of the others come back.
+ */
+function* readObjects(
+  pdf: Buffer,
+  start: number,
+  end: number,
+  offsets: readonly number[],
+  stream: (n: number, bytes: Buffer) => void,
+): Generator<void, Value[]> {
+  const values: Value[] = [];
   let at = start;
-  for (const n of byPlace) {
-    // Where the last one ended, so nothing is left out and nothing is twice.
+  let count = 0;
+  while (at < end) {
+    count += 1;
+    if (count % 100 === 0) yield;
+    const title = /^([1-9]\d{0,7}) 0 obj\n/.exec(
+      pdf.toString("latin1", at, at + 20),
+    );
+    need(title);
+    const n = Number(title[1]);
+    // Each begins where the one before ended and where the table says, so
+    // nothing is left out and nothing is twice.
     need(offsets[n] === at);
-    const title = `${n} 0 obj\n`;
-    need(has(pdf, at, title));
-    const from = at + title.length;
+    const from = at + title[0].length;
     const to = endOfValue(pdf, from);
     if (has(pdf, to, "\nendobj\n")) {
       at = to + "\nendobj\n".length;
-      group.push({ n, from, to });
-      if (group.length === OBJECTS_PER_STREAM) {
-        closeGroup();
-        yield;
-      }
+      values.push({ n, from, to });
     } else {
       need(has(pdf, to, " stream\n"));
       const lengths = [
@@ -226,62 +204,149 @@ function* pack(pdf: Buffer): Generator<void, Buffer> {
           .matchAll(/\/Length (\d+)(?=[/>\n])/g),
       ];
       need(lengths.length === 1);
-      const end = to + " stream\n".length + Number(lengths[0]![1]);
-      need(has(pdf, end, "\nendstream\nendobj\n"));
-      rows[n] = [1, size, 0];
-      put(pdf.subarray(at, (at = end + "\nendstream\nendobj\n".length)));
+      const last = to + " stream\n".length + Number(lengths[0]![1]);
+      need(has(pdf, last, "\nendstream\nendobj\n"));
+      stream(n, pdf.subarray(at, (at = last + "\nendstream\nendobj\n".length)));
     }
   }
-  need(at === tableAt);
-  if (group.length > 0) closeGroup();
+  need(at === end && count === offsets.length - 1);
+  return values;
+}
 
-  const self = add([1, size, 0]);
-  // Each row as its difference from the one above, which packs far better.
-  const list = Buffer.alloc(rows.length * (1 + ROW));
-  const above = Buffer.alloc(ROW);
-  const row = Buffer.alloc(ROW);
-  rows.forEach(([kind, a, b], i) => {
-    row.writeUInt8(kind, 0);
-    row.writeUInt32BE(a, KIND);
-    row.writeUInt16BE(b, KIND + A);
+/** A row of the new list: its kind, then what 7.5.8.3 gives that kind. */
+const [KIND, A, B] = [1, 4, 2];
+const ROW = KIND + A + B;
+
+/** Each row as its difference from the one above, which packs far better. */
+function* differences(list: Buffer): Generator<void, Buffer> {
+  const rows = list.length / ROW;
+  const out = Buffer.alloc(rows * (1 + ROW));
+  for (let i = 0; i < rows; i += 1) {
     const into = i * (1 + ROW);
-    list[into] = 2; // PNG's "Up".
+    const from = i * ROW;
+    out[into] = 2; // PNG's "Up".
     for (let k = 0; k < ROW; k += 1)
-      list[into + 1 + k] = (row[k]! - above[k]!) & 255;
-    row.copy(above);
-  });
+      out[into + 1 + k] =
+        list[from + k]! - (i === 0 ? 0 : list[from - ROW + k]!);
+    if (i % 5000 === 0) yield;
+  }
+  return out;
+}
+
+function* joined(pieces: readonly Buffer[], size: number) {
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const piece of pieces) {
+    out.set(piece, at);
+    at += piece.length;
+    yield;
+  }
+  return out;
+}
+
+async function pack(pdf: Buffer, signal?: AbortSignal) {
+  const {
+    offsets,
+    at: tableAt,
+    trailer,
+  } = await inTurns(readTable(pdf), signal);
+  const head = /^%PDF-1\.([0-7])\n%[^\n]{0,80}\n/.exec(
+    pdf.toString("latin1", 0, 100),
+  );
+  need(head);
+
+  const out: Buffer[] = [];
+  let size = 0;
+  const put = (piece: Buffer) => {
+    out.push(piece);
+    size += piece.length;
+  };
+  // 1.5 is the first version that has these streams.
+  const version = Math.max(5, Number(head[1]));
+  put(Buffer.from(`%PDF-1.${version}${head[0].slice(8)}`, "latin1"));
+
+  // Room for every object, the streams that will hold them, and the list.
+  const list = Buffer.alloc(
+    (offsets.length + Math.ceil(offsets.length / OBJECTS_PER_STREAM) + 1) * ROW,
+  );
+  const place = (n: number, kind: 0 | 1 | 2, a: number, b: number) => {
+    list.writeUInt8(kind, n * ROW);
+    list.writeUInt32BE(a, n * ROW + KIND);
+    list.writeUInt16BE(b, n * ROW + KIND + A);
+  };
+  place(0, 0, 0, 65535);
+  let next = offsets.length;
+
+  const values = await inTurns(
+    readObjects(pdf, head[0].length, tableAt, offsets, (n, bytes) => {
+      place(n, 1, size, 0);
+      put(bytes);
+    }),
+    signal,
+  );
+  for (let i = 0; i < values.length; i += OBJECTS_PER_STREAM) {
+    throwIfAttemptAborted(signal);
+    const group = values.slice(i, i + OBJECTS_PER_STREAM);
+    const stream = next++;
+    let into = 0;
+    const index = group.map(({ n, from, to }, turn) => {
+      place(n, 2, stream, turn);
+      const entry = `${n} ${into}`;
+      into += to - from + 1;
+      return entry;
+    });
+    const numbers = Buffer.from(`${index.join(" ")}\n`);
+    const text = group.flatMap(({ from, to }) => [
+      pdf.subarray(from, to),
+      Buffer.from("\n"),
+    ]);
+    const body = await flate(
+      Buffer.concat([numbers, ...text]),
+      `/Type/ObjStm/N ${group.length}/First ${numbers.length}`,
+    );
+    place(stream, 1, size, 0);
+    put(Buffer.from(`${stream} 0 obj\n`));
+    put(body);
+  }
+
+  const self = next++;
   const listAt = size;
+  place(self, 1, listAt, 0);
+  const rows = await inTurns(differences(list.subarray(0, next * ROW)), signal);
   put(Buffer.from(`${self} 0 obj\n`));
   put(
-    flate(
-      list,
-      `/Type/XRef/Size ${rows.length}/W[${KIND} ${A} ${B}]${trailer}/DecodeParms<</Predictor 12/Columns ${ROW}>>`,
+    await flate(
+      rows,
+      `/Type/XRef/Size ${next}/W[${KIND} ${A} ${B}]${trailer}/DecodeParms<</Predictor 12/Columns ${ROW}>>`,
     ),
   );
   put(Buffer.from(`startxref\n${listAt}\n%%EOF\n`));
-  need(size < pdf.length);
-  yield;
-  return Buffer.concat(out);
-}
-
-function* packOrKeep(pdf: Uint8Array): Generator<void, Uint8Array> {
-  try {
-    const { buffer, byteOffset, byteLength } = yield* pack(
-      Buffer.from(pdf.buffer, pdf.byteOffset, pdf.byteLength),
-    );
-    return new Uint8Array(buffer, byteOffset, byteLength);
-  } catch {
-    return pdf;
-  }
+  // Nothing gained; or so many objects in so few bytes that our own tools
+  // would take the file for one made to fill a browser, and refuse it.
+  if (size >= pdf.length || next > xrefEntryLimit(size)) return null;
+  return inTurns(joined(out, size), signal);
 }
 
 /**
  * `pdf` packed, or `pdf` itself. In turns, so the worker's other work goes on;
- * rejects only when `signal` has aborted.
+ * rejects only when `signal` has aborted. `onUnknownShape` is told when the
+ * file is not as Chromium wrote them until now: every PDF is then as large
+ * as it was before this, and nobody would see why.
  */
-export function packPrintedPdf(
+export async function packPrintedPdf(
   pdf: Uint8Array,
   signal?: AbortSignal,
+  onUnknownShape?: () => void,
 ): Promise<Uint8Array> {
-  return inTurns(packOrKeep(pdf), signal);
+  try {
+    const packed = await pack(
+      Buffer.from(pdf.buffer, pdf.byteOffset, pdf.byteLength),
+      signal,
+    );
+    return packed ?? pdf;
+  } catch (error) {
+    rethrowIfAttemptAbort(error);
+    onUnknownShape?.();
+    return pdf;
+  }
 }
