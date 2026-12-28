@@ -208,6 +208,23 @@ describe("lines that wrapped stay one paragraph", () => {
       [PROSE],
     ));
 
+  it("in a paragraph right under a wider one", async () => {
+    // One pitch down: beside a picture, or two boxes with no space between.
+    const under =
+      "On Friday the ferry leaves earlier. The office opens at eight and closes at five. We counted all of them in June and July.";
+    const blocks = await markdownOf((font) => {
+      const lines = wrap(font, PROSE, 300);
+      return [
+        [
+          { lines: wrap(font, PROSE, 440), y: 780 },
+          { lines, y: 700 },
+          { lines: wrap(font, under, 245), y: 700 - lines.length * PITCH },
+        ],
+      ];
+    });
+    expect(blocks).toEqual([PROSE, PROSE, under]);
+  });
+
   it("in centred text", () =>
     joins(
       (font) => [{ lines: wrap(font, PROSE, 300), y: 780, centred: true }],
@@ -238,6 +255,123 @@ describe("lines that wrapped stay one paragraph", () => {
       },
       [PROSE, short, PROSE],
     );
+  });
+
+  /**
+   * A German line starts with a capital wherever a noun falls on it, so how it
+   * starts is no sign (attack of 2026-12-28, 4 of 700 made pages). A sentence
+   * that ends inside a line is one, and so is one that ends in the last line.
+   */
+  it.each([
+    [
+      "Die Kosten für Strom und Heizung sind im letzten",
+      "Winter deutlich gestiegen. Bitte bringen Sie Ihren",
+      "Ausweis und eine Kopie der Rechnung mit.",
+    ],
+    ["Kinder unter zwei Jahren zahlen keinen", "Eintritt."],
+    // Narrow enough to pass for a list of short entries.
+    [
+      "Der neue Spielplatz",
+      "hinter der Schule wird",
+      "im April frei. Die",
+      "Lieferung von Lampen",
+      "und Betten dauert",
+      "etwa drei Wochen.",
+    ],
+  ])("in German, where nouns start a line: %s", async (...lines) => {
+    const blocks = await markdownOf((font) => [
+      [
+        { lines: wrap(font, PROSE, 440), y: 780 },
+        { lines, y: 640 },
+      ],
+    ]);
+    expect(blocks).toEqual([PROSE, lines.join(" ")]);
+  });
+
+  /** A margin note under wide text: 13 of 250 made ones came out in pieces. */
+  it.each([
+    [
+      "The lake district is",
+      "best seen in autumn.",
+      "The report from",
+      "London arrived late",
+      "and nobody had time",
+      "to read it.",
+    ],
+    ["A small fee applies", "to changes made", "after this day in", "May."],
+    ["Cost per person of the", "ferry and of the bus", "in the first year"],
+  ])("in a narrow note: %s", async (...lines) => {
+    const blocks = await markdownOf((font) => [
+      [
+        { lines: wrap(font, PROSE, 440), y: 780 },
+        { lines, y: 640 },
+      ],
+    ]);
+    expect(blocks).toEqual([PROSE, lines.join(" ")]);
+  });
+
+  it("and the lines of a verse with one full stop, at its end", async () => {
+    const verse = [
+      "My father stands beside the wheel",
+      "And looks across the grey,",
+      "He has a hat of oily felt",
+      "And nothing much to say.",
+    ];
+    // Nothing shows a column wider than the longest line, so that one runs on.
+    expect(await markdownOf(() => [[{ lines: verse, y: 780 }]])).toEqual([
+      `${verse[0]} ${verse[1]}`,
+      ...verse.slice(2),
+    ]);
+  });
+
+  it('a short line that ends in a word like "the" goes on', async () => {
+    const lines = [
+      "Visit the",
+      "Museum of the",
+      "Harbour and stay for the day",
+    ];
+    const blocks = await markdownOf((font) => [
+      [
+        { lines: wrap(font, PROSE, 440), y: 780 },
+        { lines, y: 640 },
+      ],
+    ]);
+    expect(blocks).toEqual([PROSE, lines.join(" ")]);
+  });
+
+  it("but entries with a full stop each, or none, stay apart", async () => {
+    const stops = ["Bring a rain coat.", "Wear strong shoes.", "Be on time."];
+    const people = ["Prof. Anna Berg from Hull", "Mrs. Ruth Miller from Leeds"];
+    const blocks = await markdownOf((font) => [
+      [
+        { lines: wrap(font, PROSE, 440), y: 780 },
+        { lines: stops, y: 640 },
+        { lines: people, y: 560 },
+      ],
+    ]);
+    expect(blocks).toEqual([PROSE, ...stops, ...people]);
+  });
+
+  /** The line under them is longer: there was room for its first word. */
+  it.each([
+    [
+      "Dear Ms Berg,",
+      "Thank you for your letter of 3 March. The ferry leaves at noon.",
+    ],
+    ["Total due: 35,100.00", "Pay within 14 days to the bank named above."],
+    ["Order no", "Name", "Refund to", "Cut here and send the slip to us."],
+    ["a rain coat", "strong shoes", "sun cream", "Please pack them on Sunday."],
+    // The lines of a form to fill in by hand, and a date with its full stop.
+    [`Address: ${"_".repeat(40)}`, `Name: ${"_".repeat(34)}`, "I will come."],
+    ["Standing order, rent of the hall", "Value 02.01."],
+  ])("nor does a sentence under short lines take them in: %s", async (...l) => {
+    const blocks = await markdownOf((font) => [
+      [
+        { lines: wrap(font, PROSE, 440), y: 780 },
+        { lines: l, y: 640 },
+      ],
+    ]);
+    expect(blocks).toEqual([PROSE, ...l]);
   });
 
   it("when a short caption wraps once", async () => {
@@ -281,6 +415,48 @@ describe("endedByHand", () => {
     expect(endedByHand(known, next)).not.toContain(true);
     // The same three lines, once another page says it.
     expect(endedByHand(known, next, () => 500)).toEqual([false, true, true]);
+  });
+
+  /**
+   * Lines Chrome printed, with the right edge it gave them (attack of
+   * 2026-12-28). `|` is where a line was ended by hand, `/` where it wrapped.
+   */
+  it.each([
+    // A sentence ends inside a line, and the names under it have capitals.
+    "Der neue Platz hinter der Schule wird im April frei. Frau 365 / Berg hat den Weg zu dem Lager im Keller. Kinder unter zehn 379 / Jahren zahlen keinen Eintritt. Bitte bringen Sie Ihren Ausweis und eine 389 / Kopie der Rechnung mit. 169",
+    // Entries of a list, though some letter stands before a full stop.
+    "Prof. Anna Berg from the school in Hull 230 | Mrs. Ruth Miller from Leeds 210 | Mr. Tom Reed from Port Ellen 220",
+    // Four lines with capitals, and one full stop.
+    "Name of the parent or guardian 220 | Address of the school in Hull 215 | Telephone number at the office 222 | Reason for the visit in June. 212",
+    // Its short words go down the page, the sentence ends in the middle.
+    "Children under 115 / twelve do not pay. 131 / Mrs Patel keeps 119",
+    // One sentence a line: the first has none that ends inside it.
+    "The harbour office opens at eight and closes 300 / at five. 100",
+    "I have never seen so many birds. The office opens at eight on Monday. 473 | A small fee applies to changes made after May. 298",
+    "The road to the mill is closed in the month of May, 300 | If it rains, the show will move to the hall. 302",
+    // Room on the line for "Your", as the line under it shows.
+    "Total due for the year: 1,250.00 (net) 221 | Your answer helps us. Send it with the letter about the contract. 482",
+    // A narrow note whose third line has no room for its next word.
+    "The old mill 138 / near the big 137 / bridge will open 155 / tomorrow at nine. 145",
+  ])("ends the lines where they were ended: %s", (printed) => {
+    const parts = printed.split(/ ([|/]) /);
+    const lines = parts
+      .filter((_, i) => i % 2 === 0)
+      .map((part, i) => {
+        const [, text, right] = /^(.*) (\d+)$/.exec(part)!;
+        return line(text!, i, Number(right));
+      });
+    const right = printed.startsWith("The old mill") ? 205 : 520;
+    const want = parts
+      .filter((_, i) => i % 2 === 1)
+      .map((mark) => mark === "|");
+    // Over them, and apart from them, the page has a wider text.
+    const wide = { ...line("The rules of the club for this year", -3), right };
+    expect(endedByHand([wide, ...lines], (i) => i > 1)).toEqual([
+      false,
+      false,
+      ...want,
+    ]);
   });
 
   it("takes the pieces of one printed line for one line", () => {

@@ -9,6 +9,7 @@ import {
   placeWholeTablesOnPage,
   type PdfLayoutPage,
 } from "./detect";
+import { columnsUnderWrapped } from "./wrapped-rows";
 
 /**
  * A cell on two lines (sweep of 2026-12-28, reading-1). Until then a wrapped
@@ -195,6 +196,90 @@ describe("a wrapped cell is one cell of its row", () => {
     const [found] = rowsOf(table([57, 330], rows));
     expect(found?.[1]).toEqual(["Wood for the anti-slip steps", "20.00"]);
     expect(found?.[2]).toEqual(["木制花园椅子带扶手", "85.00"]);
+  });
+});
+
+/**
+ * Chrome sets a heading in the MIDDLE of its column by itself, and breaks a
+ * date at its hyphen. Both lost the table (attack of 2026-12-28: 800 made
+ * tables, and only the wrapped ones of these two shapes).
+ */
+describe("a wrapped cell in the shapes Chrome makes by itself", () => {
+  const LONG = [
+    "Book the van and ask for the long one, because",
+    "the poles are three metres",
+  ];
+  /** "Task" stands in the middle of its column, clear of "Support" under it. */
+  const runs = (rows: (string | string[])[][]) =>
+    table([57, 150, 330, 400], [["", "Task", "Who", "Paid"], ...rows]);
+
+  it("under a heading that stands clear of the short cells", () => {
+    expect(
+      rowsOf(
+        runs([
+          [LONG, "", "Omar", "Yes"],
+          ["Support", "", "Lena", "No"],
+          ["Flyers", "", "Ana", "Yes"],
+        ]),
+      ),
+    ).toEqual([
+      [
+        ["Task", "Who", "Paid"],
+        [LONG.join(" "), "Omar", "Yes"],
+        ["Support", "Lena", "No"],
+        ["Flyers", "Ana", "Yes"],
+      ],
+    ]);
+  });
+
+  it("but two columns that a row fills both of are never one", () => {
+    // The heading lies over two columns of amounts, on two lines.
+    const rows = [
+      ["Item", ["Price in euro with", "the tax and without"], "", "Sold"],
+      ["Support", "85.00", "70.00", "4"],
+      ["Flyers", "35.00", "29.00", "9"],
+      ["Parasol", "12.00", "10.00", "2"],
+    ];
+    const all = rowsOf(table([57, 330, 400, 470], rows)).flat(2);
+    expect(all).toContain("70.00");
+    expect(all).not.toContain("85.00 70.00");
+    // `placeWholeTablesOnPage` would refuse such a table as well; the rule by
+    // itself: one row with something in each, and they stay two.
+    const phrase = (x0: number, x1: number, last?: string) => ({
+      ...{ text: "a", words: 1, x0, x1 },
+      ...(last && { last }),
+    });
+    const columns = [
+      { start: 0, end: 40 },
+      { start: 60, end: 90 },
+    ];
+    const wrapped = { y: 90, phrases: [phrase(0, 90, "a")] };
+    const left = { y: 70, phrases: [phrase(0, 40)] };
+    const both = { y: 50, phrases: [phrase(0, 40), phrase(60, 90)] };
+    expect(columnsUnderWrapped([wrapped, left], columns)).toEqual([
+      { start: 0, end: 90 },
+    ]);
+    expect(columnsUnderWrapped([wrapped, both], columns)).toEqual(columns);
+    expect(columnsUnderWrapped([left], columns)).toEqual(columns);
+  });
+
+  it("with a date cut at its hyphen, alone and beside another", () => {
+    const rows = [
+      ["Job", "When", "Who"],
+      ["Support", ["2026-03-", "08"], "Omar"],
+      ["Flyers", ["2026-03-", "09"], ["Anna", "Berg"]],
+      ["Delivery", "Monday", "Lena"],
+      ["Zelt", "Friday", "Lena"],
+    ];
+    expect(rowsOf(table([57, 200, 330], rows))).toEqual([
+      [
+        ["Job", "When", "Who"],
+        ["Support", "2026-03-08", "Omar"],
+        ["Flyers", "2026-03-09", "Anna Berg"],
+        ["Delivery", "Monday", "Lena"],
+        ["Zelt", "Friday", "Lena"],
+      ],
+    ]);
   });
 });
 

@@ -90,9 +90,13 @@ function pitchFrom(pieces: readonly Piece[][], line: number): number | null {
 /** A number, an amount, a date in figures: nothing that runs over a line. */
 const FIGURES = /^[\p{Sc}\p{P}\s]*\p{N}[\p{N}\p{P}\p{Sc}\s]*%?$/u;
 const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length;
+/** A date or a number cut at its hyphen: "2026-03-" over "08". */
+const isCutFigure = (above: string, below: string) =>
+  /\p{N}[-\u2010]$/u.test(above) && /^\p{N}/u.test(below);
 /** Does the text of `above` go on in `below`? */
 const runsOn = (above: string, below: string) =>
   /^\p{Ll}/u.test(below) ||
+  isCutFigure(above, below) ||
   // A script without capitals says nothing by them.
   (/^\p{Lo}/u.test(below) && wordCount(above) >= LONG_CELL_WORDS - 1);
 
@@ -150,12 +154,14 @@ function rowOfLines(
   const pairs = cells.map((cell) =>
     cell.slice(1).map((piece, i) => [cell[i]!.text, piece.text] as const),
   );
+  const isFigure = (a: string, b: string) =>
+    FIGURES.test(b) && !isCutFigure(a, b);
   if (
-    pairs.flat().some(([a, b]) => FIGURES.test(b) && FIGURES.test(a)) ||
+    pairs.flat().some(([a, b]) => isFigure(a, b) && FIGURES.test(a)) ||
     // Two cells that go on beside one another are two rows as soon as not one
     // of them reads on, or one of them is a figure.
     (pairs.filter((cell) => cell.length > 0).length > 1 &&
-      (pairs.flat().some(([, b]) => FIGURES.test(b)) ||
+      (pairs.flat().some(([a, b]) => isFigure(a, b)) ||
         !pairs.flat().some(([a, b]) => runsOn(a, b))))
   )
     return null;
@@ -271,6 +277,41 @@ export function linesOf(
   if ("from" in row) return [row.from, row.to];
   const at = lines.indexOf(row);
   return [at, at];
+}
+
+/**
+ * The columns, without a gutter that is none: a heading in the middle of a wide
+ * column stands clear of the short cells under it, and the two looked like two
+ * columns. A wrapped cell fills its column, so where one lies over both, and no
+ * row has something in each, they are one.
+ */
+export function columnsUnderWrapped(
+  rows: readonly PageRow[],
+  columns: readonly Span[],
+): Span[] {
+  const out: Span[] = [];
+  for (const column of columns) {
+    const last = out.at(-1);
+    const isOne =
+      last !== undefined &&
+      rows.some((row) =>
+        row.phrases.some(
+          (p) =>
+            p.last !== undefined &&
+            overlap(last, spanOf(p)) &&
+            overlap(column, spanOf(p)),
+        ),
+      ) &&
+      rows.every(
+        (row) =>
+          row.phrases.filter(
+            (p) => overlap(last, spanOf(p)) || overlap(column, spanOf(p)),
+          ).length <= 1,
+      );
+    if (isOne) out[out.length - 1] = { start: last.start, end: column.end };
+    else out.push(column);
+  }
+  return out;
 }
 
 /**

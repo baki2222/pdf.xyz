@@ -2,6 +2,7 @@ import { CELL_GAP_EMS, isListItem, LONG_CELL_WORDS } from "../pdf-text/flow";
 import { headingPairs } from "../pdf-text/heading-columns";
 import { fitsAsCell as fitsAsCellIn } from "../pdf-text/table-grid";
 import {
+  columnsUnderWrapped,
   joinWrappedRows,
   linesOf,
   standsWrapped,
@@ -843,6 +844,8 @@ function tablesAmong(
   // mark past the right edge).
   const tables: PlacedTable[] = [];
   for (const region of regions) {
+    if (lines)
+      region.columns = columnsUnderWrapped(region.rows, region.columns);
     const pitch = median(
       region.rows.slice(1).map((row, i) => stepBetween(region.rows[i]!, row)),
     );

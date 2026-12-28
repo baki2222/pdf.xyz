@@ -43,6 +43,14 @@ const RUNS_ON = /^["'\u201c\u2018(\[]*[\p{Ll}\p{Lo}]/u;
 /** Words that ask for another one: lines that end in them mostly wrapped. */
 const ASKS_FOR_MORE =
   /(?:^|[\s(])(?:an?|the|of|and|or|to|in|on|at|for|with|by|from|der|die|das|dem|den|des|eine?[mnrs]?|und|von|vom|zu[mr]?|im|am|f\u00fcr|mit|les?|la|du|de|et|un|une|au|aux|en|par|pour|el|los?|las|del|y|con|para|por|il|gli|di|della|e|per|do|da|dos|das|och|av|van|het|een|w|z|i|na|\u0438|\u0432|\u043d\u0430|\u0441)$/iu;
+/**
+ * A sentence that ends inside a line, with the next one after it: "at noon. The".
+ * A short word with a capital ("Mrs. Berg", "Prof. Berg") is a title.
+ */
+const SENTENCE_INSIDE =
+  /(?:^|[^\p{L}])(?:\p{Ll}{2,}|\p{Lu}\p{Ll}{4,})[.!?] +\p{Lu}|\u0964 +\p{L}/u;
+const SENTENCE_END =
+  /[\p{L}\p{M}"'\u201d\u2019)][.!?\u0964]["'\u201d\u2019)\]]*$/u;
 /** "Introduction . . . . . 3": dots, and the page they lead to. */
 const LEADERS = /(?:[.\u00b7\u2026_] ?){4,}\s*(?:\p{Nd}{1,4}|[ivxlc]{1,7})$/iu;
 
@@ -200,6 +208,29 @@ export function endedByHand(
     return false;
   };
 
+  /**
+   * Sentences set over these lines, whatever letters the lines start with: a
+   * German noun has a capital. One ends inside a line, or only the last does,
+   * or a line that starts in the middle of one.
+   */
+  const isSentences = (from: number, to: number) => {
+    let end = to;
+    while (isUnder(end + 1) && goesOn(end + 1)) end += 1;
+    const texts = lines.slice(from, end + 1).map((line) => line.text);
+    return (
+      texts.some((text) => SENTENCE_INSIDE.test(text)) ||
+      // Not the end of a verse, whose sentence began further up; and four lines
+      // that all start with a capital are a list.
+      ((texts.length <= 3 || texts.some((_, n) => n > 0 && goesOn(from + n))) &&
+        (!isUnder(from) || FULL_STOP.test(lines[from - 1]!.text)) &&
+        SENTENCE_END.test(texts.at(-1)!) &&
+        !STOP.test(texts.at(-2)!)) ||
+      texts.some(
+        (text, n) => n > 0 && goesOn(from + n) && SENTENCE_END.test(text),
+      )
+    );
+  };
+
   /** Lines `from`..`to`, all but the last short of the column's edge. */
   const judge = (from: number, to: number) => {
     if (to <= from) return;
@@ -209,9 +240,30 @@ export function endedByHand(
     const longest = Math.max(
       ...lines.slice(from, to).map((line) => line.text.length),
     );
+    // "Name", "Reason", "Send this slip to us.": one more line, not theirs.
+    if (
+      longest <= LIST_CHARS &&
+      !goesOn(to) &&
+      !ASKS_FOR_MORE.test(lines[to - 1]!.text) &&
+      fits(to, rightOf(from, to))
+    ) {
+      ended[to] = true;
+      judge(from, to - 1);
+      return;
+    }
+    const isProse = isSentences(from, to);
     // One letter to a line is a word set from the top down.
-    const isList = at.length > 1 && longest <= LIST_CHARS && longest > 2;
-    const cuts = at.filter((i) => fits(i, right));
+    const isList =
+      at.length > 1 && longest <= LIST_CHARS && longest > 2 && !isProse;
+    const roomy = at.filter((i) => fits(i, right));
+    // Two paragraphs can be of two widths. Among sentences the ends of them
+    // come first, and what is between is then held to its own width.
+    const atStops = roomy.filter((i) => FULL_STOP.test(lines[i - 1]!.text));
+    const cuts = !isProse
+      ? roomy
+      : atStops.length > 0
+        ? atStops
+        : roomy.filter((i) => !goesOn(i));
     for (const i of cuts) ended[i] = true;
     if (cuts.length > 0 && !isList) {
       [...cuts, to + 1].forEach((i, n) => judge(cuts[n - 1] ?? from, i - 1));
@@ -222,7 +274,11 @@ export function endedByHand(
       ASKS_FOR_MORE.test(lines[i - 1]!.text),
     ).length;
     if ((isList || !at.some(goesOn)) && asking * 2 < at.length)
-      for (const i of at) ended[i] = true;
+      for (const i of at)
+        ended[i] =
+          !isProse ||
+          FULL_STOP.test(lines[i - 1]!.text) ||
+          fits(i, rightOf(from, to));
   };
 
   const verses = runs.map(isVerse);
