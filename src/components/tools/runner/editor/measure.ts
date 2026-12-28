@@ -67,7 +67,7 @@ export interface TextKit {
   faceWidth: FaceWidth;
   /**
    * Every standard face's widths, for where letters fall inside a run of
-   * the PDF's own text (`runOffsets` in `markup.ts` picks the nearest).
+   * the PDF's own text (`runOffsets` in `markup-select.ts` picks the nearest).
    */
   metrics: readonly Measure[];
   version: number;

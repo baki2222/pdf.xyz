@@ -115,7 +115,7 @@ import {
   quadsBounds,
   selectTextQuads,
   type GlyphMetric,
-} from "@/lib/pdf/editor/markup";
+} from "@/lib/pdf/editor/markup-select";
 import {
   STICKY_ICON,
   STICKY_POPUP_WIDTH,

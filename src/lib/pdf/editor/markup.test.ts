@@ -6,7 +6,7 @@ import {
   type HighlightObject,
   type Rect,
 } from "./model";
-import { isVisibleMark, quadsBounds, selectTextQuads } from "./markup";
+import { isVisibleMark, quadsBounds, selectTextQuads } from "./markup-select";
 import type { TextRun } from "./runs";
 import { createStandardMeasure, STANDARD_FACES } from "./text";
 
