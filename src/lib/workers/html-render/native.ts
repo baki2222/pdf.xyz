@@ -507,10 +507,11 @@ export async function noScripts(
  * the time limit is 120 s. So past this number a page prints without them, and
  * its visitor is told, where it would otherwise not print at all.
  *
- * It is where such a report met the 100 MB limit on Chromium's own bytes, so
- * one that printed with its tags before still does.
+ * Memory sets the number: with tags, 213,000 elements took 3.5 GiB and 318,000
+ * took 4.9, where a page is stopped at 5 (`HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES`)
+ * and other pages need more for each element. A test holds the two together.
  */
-export const MAX_TAGGED_ELEMENTS = 330_000;
+export const MAX_TAGGED_ELEMENTS = 250_000;
 
 /** The page's own elements; one inside a frame is not counted. */
 const COUNT_ELEMENTS = 'document.getElementsByTagName("*").length';

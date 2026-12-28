@@ -87,7 +87,7 @@ import { PASTED_HTML_FILENAME } from "@/lib/workers/html-render/pasted-html";
  *    took 64 to 77 s of the 120 and 4.4 GB of the 5 in the worker image on
  *    2026-12-28, and one of 12 MB was past the memory limit; printed without
  *    tags as every page past `MAX_TAGGED_ELEMENTS` is (./native.ts; that
- *    number is about 8 MB of such a report);
+ *    number is about 6 MB of such a report);
  *  - what the VISITOR sees of a slow render: runSecurityJob polls for
  *    DEFAULT_MAX_POLL_ATTEMPTS x DEFAULT_POLL_INTERVAL_MS (~2 min, neither
  *    exported) and then returns {stillRunning, jobId}. This bullet said the

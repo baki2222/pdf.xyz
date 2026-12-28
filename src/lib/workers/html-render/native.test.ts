@@ -1465,6 +1465,22 @@ describe("a page whose own process crashes", () => {
 });
 
 describe("a page too long to print with tags", () => {
+  /** Reports of text and tables with tags, in the worker image, 2026-12-28. */
+  const MEASURED = [
+    { elements: 212_878, mebibytes: 3597 },
+    { elements: 317_598, mebibytes: 5023 },
+  ];
+
+  it("is left without them well before the memory limit stops it", () => {
+    const each = Math.max(
+      ...MEASURED.map((m) => (m.mebibytes * 1024 * 1024) / m.elements),
+    );
+    const most = each * MAX_TAGGED_ELEMENTS;
+    expect(most).toBeLessThan(HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES * 0.85);
+    // And not so low that ordinary long pages lose them.
+    expect(most).toBeGreaterThan(HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES * 0.7);
+  });
+
   it.each(Object.entries(JOBS))(
     "%s: keeps them to the last element of the limit, and says so past it",
     async (_, job) => {

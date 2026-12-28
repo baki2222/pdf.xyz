@@ -63,7 +63,7 @@ export const HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES = 5120 * 1024 * 1024;
  * this one bounds what the worker holds: twice this for a moment, while the
  * pieces are put together, and this and the packed file after that. Tags make
  * the difference: the longest page printed with them
- * (`MAX_TAGGED_ELEMENTS`) came to about 100 MB of tables, and to 15 packed.
+ * (`MAX_TAGGED_ELEMENTS`) comes to about 80 MB of tables, and to 12 packed.
  */
 export const HTML_RENDER_MAX_RAW_BYTES = 256 * 1024 * 1024;
 
