@@ -2008,7 +2008,7 @@ export const guides: Guide[] = [
     steps: [
       "Open the Fill Forms tool.",
       "Pick the PDF form from your device. It stays there — the tool runs in your browser, and the file never leaves your device.",
-      "Type your answers into the form's text fields.",
+      "Type your answers into the form's text fields. The page beside them marks the box you are filling.",
       "Set the choice fields: check the checkboxes that apply, pick one option in each radio group, and choose values from any dropdowns and lists.",
       "Run the tool in your browser to write your answers into the PDF.",
       "Save the completed PDF to your device.",
@@ -2073,7 +2073,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-28",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-sign-a-pdf",

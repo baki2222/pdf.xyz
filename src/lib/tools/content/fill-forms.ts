@@ -8,8 +8,10 @@ import { FONT_PACKS, UNSUPPORTED_SCRIPTS } from "@/lib/pdf/font-packs";
  * Every behavioral claim below was read from the code:
  *  - runner: src/components/tools/runner/fill-forms-runner.tsx — dropzone
  *    ("Drop your PDF here, or browse", runner-kit Dropzone), "Reading form
- *    fields…", the "Form fields" list (field.name — the AcroForm name, not a
- *    printed label — plus widget label, "N fillable · M unsupported", required
+ *    fields…", the "Form fields" list (each row by `rowLabels`,
+ *    src/lib/pdf/field-labels.ts: the field's own /TU words, else the words
+ *    printed beside its box, else the last part of the stored name; SUPERSEDED
+ *    2026-12-28, finding forms-3: it was the stored name; plus widget label, "N fillable · M unsupported", required
  *    "*", "Read-only" badge), per-type controls (text/textarea with a counter
  *    and an HTML maxLength when the field has a max length, editable dropdown
  *    = type-or-choose, multi-select = checkboxes, "Clear selection" on radio
@@ -23,8 +25,11 @@ import { FONT_PACKS, UNSUPPORTED_SCRIPTS } from "@/lib/pdf/font-packs";
  *    (role alert, names each field, "Fill anyway"),
  *    and the two empty states ("No form fields detected" when hasFields is
  *    false / "No fillable form fields here" when every field is unsupported);
- *  - initialValues sends EVERY editable fillable field, pre-loaded or not, so
- *    appliedCount counts unchanged fields too, and every one is re-set;
+ *  - only the answers that differ from what the PDF held are sent
+ *    (changedValues), so appliedCount counts the fields that were changed and
+ *    nothing else is re-set; with none sent the summary says "No answers
+ *    changed" (SUPERSEDED: until audit #15, 2026-11-06, every editable field
+ *    was sent; the copy still said so until 2026-12-28, finding forms-6);
  *  - engine: src/lib/pdf/forms.ts — fills EXISTING AcroForm fields only, push
  *    buttons and signature fields are "unsupported" and untouched by filling,
  *    read-only fields are never written, flatten is best-effort and falls back
@@ -67,8 +72,9 @@ import { FONT_PACKS, UNSUPPORTED_SCRIPTS } from "@/lib/pdf/font-packs";
  *    (showCharacters — its cut-off is a bare literal, so no number is stated),
  *    with no substitution;
  *  - Sign PDF (src/lib/pdf/signature.ts, sign-runner.tsx): Draw / Type /
- *    Upload; "Placement" = a Position grid (StampPosition), Page, Size and
- *    Margin — it does not target a form's signature field; the runner's own
+ *    Upload, then a click on the page places it and a drag moves it
+ *    (SUPERSEDED 2026-12-28, finding forms-6: this and the use case named the
+ *    old position grid); it does not target a form's signature field; its own
  *    notice says it is a visual signature, not a certificate one; a typed
  *    signature goes through embedDrawingFont, whose SUPPORTED_SCRIPTS include
  *    Cyrillic, Greek, Bengali and Han, and whose UNSUPPORTED_SCRIPTS include
@@ -141,7 +147,7 @@ const content: ToolContent = {
     },
     {
       title: "Correcting a form someone already started",
-      body: "Answers already in the file appear in the controls, so you can fix one wrong date or missed checkbox; every other editable field is written back with the value it already had.",
+      body: "Answers already in the file appear in the controls, so you can fix one wrong date or missed checkbox; every other answer stays as it was.",
     },
     {
       title: "Locking answers before you send",
@@ -149,7 +155,7 @@ const content: ToolContent = {
     },
     {
       title: "Fill first, sign second",
-      body: "Complete the fields here, then open the download in Sign PDF to add a drawn, typed or uploaded signature. Sign PDF places it by a position grid, page, size and margin rather than inside the form's own signature box, and it is a visual mark, not a certificate-based signature.",
+      body: "Complete the fields here, then open the download in Sign PDF to add a drawn, typed or uploaded signature. In Sign PDF you click where the signature goes and drag it into place; it does not go into the form's own signature box, and it is a visual mark, not a certificate-based signature.",
     },
   ],
 
@@ -160,7 +166,7 @@ const content: ToolContent = {
     },
     {
       title: "Fill in the Form fields list",
-      body: "Each field is listed under the name stored in the PDF, which need not match the label printed beside the box, with its type and an asterisk if required. If you press Fill form with a required field empty, the page names each one first, and Fill anyway goes ahead. Type into text fields, tick checkboxes, and choose from radio groups, dropdowns and lists. Read-only fields show their value but stay unchanged.",
+      body: "Each field is listed under the description the form gives it, or else the words printed beside its box, with its type and an asterisk if required. Where neither is found, the row shows the name stored in the PDF or the last part of it. The page is drawn next to the list: the box of the row you are in is marked, and pressing a box takes you to its row. If you press Fill form with a required field empty, the page names each one first, and Fill anyway goes ahead. Type into text fields, tick checkboxes, and choose from radio groups, dropdowns and lists. Read-only fields show their value but stay unchanged.",
     },
     {
       title: "Decide whether to flatten",
@@ -168,7 +174,7 @@ const content: ToolContent = {
     },
     {
       title: "Fill form and download",
-      body: "Press Fill form. The Form filled summary counts every editable field written, including ones you left as they were, and adds flattened to static content only when flattening worked. Download filled PDF saves a copy named after your original, with -filled before .pdf.",
+      body: "Press Fill form. The Form filled summary counts the fields you changed, or says No answers changed, and adds flattened to static content only when flattening worked. Download filled PDF saves a copy named after your original, with -filled before .pdf.",
     },
   ],
 
@@ -191,7 +197,7 @@ const content: ToolContent = {
     },
     {
       q: "Some values “couldn't be applied” — what happened?",
-      a: "Every value is checked again as it is written. Because the text boxes stop at a field's character limit, this usually comes from what the file already held: a stored answer longer than the limit, or a stored choice that is not among the field's options. Those fields keep their previous value and the rest are still filled. The note lists each one by its field name, with the reason, such as a choice that is not an option or text in a script that cannot be drawn.",
+      a: "Every value is checked again as it is written. Because the text boxes stop at a field's character limit, this usually comes from what the file already held: a stored answer longer than the limit, or a stored choice that is not among the field's options. Those fields keep their previous value and the rest are still filled. The note lists each one by the name on its row, with the reason, such as a choice that is not an option or text in a script that cannot be drawn.",
     },
     {
       q: "Does the form leave my computer, and what about a locked PDF?",

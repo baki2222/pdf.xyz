@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import dynamic from "next/dynamic";
 import { Download, Info, Lock, PenLine, TriangleAlert } from "lucide-react";
 import { filledFormsOutputName, isFillableType } from "@/lib/pdf/forms-meta";
 import type {
@@ -19,6 +27,7 @@ import {
   RunButton,
   RunnerSection,
   Spinner,
+  TEXT_BUTTON,
   errorMessage,
   outputFile,
   useAsyncRun,
@@ -29,6 +38,15 @@ import { FileHeader, SinglePdfRunner } from "./single-pdf-runner";
 import { PrivacyLine } from "./stamp-controls";
 import { ProtectionBanner } from "./protection-banner";
 import type { LoadedPdf } from "./use-single-pdf";
+import { useFieldPlaces } from "./use-field-places";
+import { EditPdfLink } from "./edit-pdf-link";
+import { lazyPart } from "../lazy-part";
+
+/** The page with the form's boxes on it: fetched once a form is open. */
+const FillFormsPage = dynamic(
+  lazyPart(() => import("./fill-forms-page").then((m) => m.FillFormsPage)),
+  { loading: () => null },
+);
 
 export function FillFormsRunner() {
   return (
@@ -52,7 +70,12 @@ export function FillFormsRunner() {
 type InspectState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; inspection: FormInspection };
+  | {
+      status: "ready";
+      inspection: FormInspection;
+      /** What each row is called before the pages are read. */
+      names: Record<string, string>;
+    };
 
 function FormInspector({
   pdf,
@@ -69,10 +92,11 @@ function FormInspector({
     let cancelled = false;
     // The class-heavy inspector (and pdf-lib under it) loads at file time,
     // not page time — this effect only runs once a file exists.
-    import("@/lib/pdf/forms")
-      .then(({ inspectFormFields }) => inspectFormFields(pdf.bytes))
-      .then((inspection) => {
-        if (!cancelled) setState({ status: "ready", inspection });
+    Promise.all([import("@/lib/pdf/forms"), import("@/lib/pdf/field-labels")])
+      .then(async ([{ inspectFormFields }, { rowLabels }]) => {
+        const inspection = await inspectFormFields(pdf.bytes);
+        const names = rowLabels(inspection.fields, {});
+        if (!cancelled) setState({ status: "ready", inspection, names });
       })
       .catch((err) => {
         if (!cancelled)
@@ -115,7 +139,12 @@ function FormInspector({
   }
 
   return (
-    <FieldsEditor pdf={pdf} inspection={state.inspection} onReset={onReset} />
+    <FieldsEditor
+      pdf={pdf}
+      inspection={state.inspection}
+      names={state.names}
+      onReset={onReset}
+    />
   );
 }
 
@@ -258,10 +287,12 @@ function changedValues(
 function FieldsEditor({
   pdf,
   inspection,
+  names,
   onReset,
 }: {
   pdf: LoadedPdf;
   inspection: FormInspection;
+  names: Record<string, string>;
   onReset: () => void;
 }) {
   const { busy, error, result, run, reset } = useAsyncRun<FillFormsResult>();
@@ -294,6 +325,69 @@ function FieldsEditor({
     () => inspection.fields.filter((f) => !isFillableType(f.type)),
     [inspection.fields],
   );
+
+  const { places, labels, failed } = useFieldPlaces(
+    pdf.bytes,
+    inspection.fields,
+    names,
+  );
+  const labelOf = (name: string) => labels[name] ?? name;
+  // The row in use and its box on the page point at each other.
+  const [active, setActive] = useState<string | null>(null);
+  const [turned, setTurned] = useState<number | null>(null);
+  const [asked, setAsked] = useState(0);
+  const listRef = useRef<HTMLFieldSetElement | null>(null);
+  /** The row a press on the page goes to, whose focus must not turn it. */
+  const pressed = useRef<string | null>(null);
+  const pageOf = useMemo(
+    () =>
+      new Map(
+        places?.fields.flatMap((f) =>
+          f.kind !== "other" && f.places[0]
+            ? [[f.name, f.places[0].page] as const]
+            : [],
+        ),
+      ),
+    [places],
+  );
+  const page =
+    turned ??
+    (active === null ? undefined : pageOf.get(active)) ??
+    [...pageOf.values()].reduce((a, b) => Math.min(a, b), Infinity);
+  const startRow = (name: string) => {
+    if (name === active || name === pressed.current) return;
+    pressed.current = null;
+    setActive(name);
+    setTurned(null);
+  };
+  const goTo = (name: string) => {
+    setActive(name);
+    // The page pressed stays: a field can have boxes on several pages.
+    setTurned(page);
+    pressed.current = name;
+    const row = [
+      ...(listRef.current?.querySelectorAll<HTMLElement>("[data-field]") ?? []),
+    ].find((el) => el.dataset.field === name);
+    if (!row) return;
+    (
+      row.querySelector<HTMLElement>("input, textarea, select") ??
+      row.querySelector<HTMLElement>("button")
+    )?.focus({ preventScroll: true });
+    row.scrollIntoView?.({ block: "center" });
+  };
+  const rowProps = (field: FormFieldInfo) => ({
+    field,
+    label: labelOf(field.name),
+    page: pageOf.get(field.name),
+    active: field.name === active,
+    onUse: () => startRow(field.name),
+    onShow: () => {
+      pressed.current = null;
+      setActive(field.name);
+      setTurned(null);
+      setAsked((n) => n + 1);
+    },
+  });
 
   const setValue = (name: string, value: FieldValue) =>
     setValues((prev) => ({ ...prev, [name]: value }));
@@ -347,8 +441,9 @@ function FieldsEditor({
         title={flattenFailed ? "Form filled — not flattened" : "Form filled"}
         summary={
           <>
-            {result.appliedCount} field{result.appliedCount === 1 ? "" : "s"}{" "}
-            filled
+            {result.outcomes.length === 0
+              ? "No answers changed"
+              : `${result.appliedCount} field${result.appliedCount === 1 ? "" : "s"} filled`}
             {result.flattened ? " · flattened to static content" : ""}
             {restricted ? " · author's protection kept" : ""}
             {flattenFailed && (
@@ -392,7 +487,7 @@ function FieldsEditor({
             <ul aria-labelledby={notAppliedId} className="flex flex-col gap-1">
               {notApplied.map((o) => (
                 <li key={o.name}>
-                  <span className="text-fg">{o.name}</span>:{" "}
+                  <span className="text-fg">{labelOf(o.name)}</span>:{" "}
                   {o.detail ?? NOT_APPLIED_REASON[o.status]}
                 </li>
               ))}
@@ -426,34 +521,75 @@ function FieldsEditor({
           </span>
         }
       >
-        <fieldset
-          disabled={!canFill}
-          className={cn(
-            "border-line bg-wash rounded-panel flex flex-col overflow-hidden border",
-            !canFill && "opacity-60",
-          )}
-        >
-          {editable.map((field) => (
-            <FieldRow key={field.name} field={field}>
-              {(labelId) => (
-                <FieldControl
-                  field={field}
-                  labelId={labelId}
-                  value={values[field.name] ?? ""}
-                  onChange={(value) => setValue(field.name, value)}
+        {!protection && (
+          <p className="text-muted text-sm">
+            Prefer to type on the page?{" "}
+            <EditPdfLink file={pdf.file} fromSlug="fill-forms">
+              Open it in Edit PDF
+            </EditPdfLink>
+          </p>
+        )}
+        {/* Side by side where there is room for both, the page following the
+            list; one above the other on a phone. Inline styles: the shipped
+            stylesheet is at its ceiling. */}
+        <div className="flex flex-wrap items-start gap-4">
+          <fieldset
+            ref={listRef}
+            disabled={!canFill}
+            style={{ flex: "999 1 26rem" }}
+            className={cn(
+              "border-line bg-wash rounded-panel flex min-w-0 flex-col overflow-hidden border",
+              !canFill && "opacity-60",
+            )}
+          >
+            {editable.map((field) => (
+              <FieldRow key={field.name} {...rowProps(field)}>
+                {(labelId) => (
+                  <FieldControl
+                    field={field}
+                    labelId={labelId}
+                    value={values[field.name] ?? ""}
+                    onChange={(value) => setValue(field.name, value)}
+                  />
+                )}
+              </FieldRow>
+            ))}
+            {readOnly.map((field) => (
+              <FieldRow key={field.name} {...rowProps(field)}>
+                {() => <ReadOnlyControl field={field} />}
+              </FieldRow>
+            ))}
+          </fieldset>
+          {!failed && (places === null || pageOf.size > 0) && (
+            <div
+              style={{
+                flex: "1 1 360px",
+                maxWidth: 360,
+                minHeight: 320,
+                position: "sticky",
+                top: "5rem",
+              }}
+            >
+              {places && (
+                <FillFormsPage
+                  bytes={pdf.bytes}
+                  places={places}
+                  labels={labels}
+                  active={active}
+                  page={page}
+                  onPage={setTurned}
+                  onGoTo={goTo}
+                  asked={asked}
                 />
               )}
-            </FieldRow>
-          ))}
-          {readOnly.map((field) => (
-            <FieldRow key={field.name} field={field}>
-              {() => <ReadOnlyControl field={field} />}
-            </FieldRow>
-          ))}
-        </fieldset>
+            </div>
+          )}
+        </div>
       </RunnerSection>
 
-      {unsupported.length > 0 && <UnsupportedNote fields={unsupported} />}
+      {unsupported.length > 0 && (
+        <UnsupportedNote fields={unsupported} labelOf={labelOf} />
+      )}
 
       <label
         className={cn(
@@ -498,7 +634,7 @@ function FieldsEditor({
               {emptyRequired.length === 1
                 ? "This required field is empty: "
                 : `These ${emptyRequired.length} required fields are empty: `}
-              {emptyRequired.join(", ")}. Fill{" "}
+              {emptyRequired.map(labelOf).join(", ")}. Fill{" "}
               {emptyRequired.length === 1 ? "it" : "them"} in above, or fill the
               form anyway.
             </span>
@@ -542,32 +678,53 @@ function FieldsEditor({
  * ------------------------------------------------------------------ */
 
 /**
- * One field's row. The field's name is the accessible name of its control:
- * the row gives the name an id and hands it to the control, which points
+ * One field's row. What it is called (`rowLabels`) is the accessible name of
+ * its control: the row gives those words an id and hands it to the control, which points
  * `aria-labelledby` at it. Before audit #16 (2026-11-06) the name was a span
  * tied to nothing, so a screen reader announced "Type here…", an unnamed
  * combo box, or "Checked" — pinned in the runner test.
  */
 function FieldRow({
   field,
+  label,
+  page,
+  active,
+  onUse,
+  onShow,
   children,
 }: {
   field: FormFieldInfo;
+  /** What the row is called. The stored name is its tooltip. */
+  label: string;
+  /** The page its box is on, once the pages are read. */
+  page: number | undefined;
+  active: boolean;
+  onUse: () => void;
+  /** Go to its box on the page. */
+  onShow: () => void;
   children: (labelId: string) => ReactNode;
 }) {
   const labelId = useId();
   return (
-    <div className="grid gap-2 border-b p-3.5 last:border-b-0 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] sm:items-center sm:gap-4">
+    <div
+      data-field={field.name}
+      onFocus={onUse}
+      style={
+        active ? { boxShadow: "inset 3px 0 0 var(--sf-accent)" } : undefined
+      }
+      className="grid gap-2 border-b p-3.5 last:border-b-0 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] sm:items-center sm:gap-4"
+    >
       <div className="flex min-w-0 flex-col gap-0.5">
         <span
           id={labelId}
-          className="text-fg truncate text-sm font-medium"
+          className="text-fg text-sm font-medium"
+          style={{ overflowWrap: "anywhere" }}
           title={field.name}
         >
-          {field.name}
+          {label}
+          {field.required && " "}
           {field.required && (
             <span className="text-err" aria-label="required">
-              {" "}
               *
             </span>
           )}
@@ -575,6 +732,19 @@ function FieldRow({
         <span className="text-muted text-[11px] tracking-wide uppercase">
           {field.widgetLabel}
         </span>
+        {page !== undefined && (
+          <button
+            type="button"
+            onClick={onShow}
+            aria-label={`Show ${label} on page ${page}`}
+            // Tab goes from answer to answer, as it does in the form itself;
+            // Shift+Tab from an answer comes to its own button.
+            tabIndex={active ? undefined : -1}
+            className={cn(TEXT_BUTTON, "text-muted self-start text-xs")}
+          >
+            Show on page {page}
+          </button>
+        )}
       </div>
       <div className="min-w-0">{children(labelId)}</div>
     </div>
@@ -914,7 +1084,13 @@ function ReadOnlyControl({ field }: { field: FormFieldInfo }) {
   );
 }
 
-function UnsupportedNote({ fields }: { fields: FormFieldInfo[] }) {
+function UnsupportedNote({
+  fields,
+  labelOf,
+}: {
+  fields: FormFieldInfo[];
+  labelOf: (name: string) => string;
+}) {
   return (
     <div className="border-line bg-wash text-muted rounded-panel flex items-start gap-2 border px-4 py-3 text-xs leading-relaxed">
       <Info className="text-muted mt-0.5 size-4 shrink-0" aria-hidden />
@@ -923,7 +1099,7 @@ function UnsupportedNote({ fields }: { fields: FormFieldInfo[] }) {
         type ({[...new Set(fields.map((f) => f.widgetLabel))].join(", ")}) are
         shown for reference but left unchanged:{" "}
         <span className="text-muted">
-          {fields.map((f) => f.name).join(", ")}
+          {fields.map((f) => labelOf(f.name)).join(", ")}
         </span>
         .
       </span>

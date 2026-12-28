@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+// @native-canvas
 /**
  * Audit fill-forms#8: required fields carried only a red "*", and Fill form
  * went ahead with them empty; afterwards the result said "N values couldn't
@@ -95,11 +96,12 @@ describe("required fields and fields not applied (audit fill-forms#8)", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^fill form$/i }));
     const warning = await screen.findByRole("alert");
-    expect(warning.textContent).toContain("applicant.surname");
-    expect(warning.textContent).toContain("applicant.dob");
+    // By what the rows are called: until 2026-12-28 (finding forms-3) both
+    // were the stored names, "applicant.surname" and "applicant.dob".
+    expect(warning.textContent).toContain("are empty: surname, dob. Fill");
     // The checked required checkbox and the optional field are not named.
-    expect(warning.textContent).not.toContain("applicant.agree");
-    expect(warning.textContent).not.toContain("applicant.notes");
+    expect(warning.textContent).not.toContain("agree");
+    expect(warning.textContent).not.toContain("notes");
     // Nothing ran yet.
     expect(screen.queryByText(/Download filled PDF/)).toBeNull();
 
@@ -157,8 +159,39 @@ describe("required fields and fields not applied (audit fill-forms#8)", () => {
     const list = screen.getByRole("list", { name: /couldn.t be applied/ });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(1);
-    expect(items[0]!.textContent).toContain("applicant.notes");
+    // WAS "applicant.notes", the stored name (finding forms-3, 2026-12-28).
+    expect(items[0]!.textContent).toMatch(/^notes: /);
     expect(items[0]!.textContent).toMatch(/Arabic/);
+  });
+
+  it("says how many answers were changed, and that none were (finding forms-6)", async () => {
+    // Until 2026-12-28 a run with nothing typed ended in "0 fields filled",
+    // which read as a failure.
+    const summary = async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^fill form$/i }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Fill anyway" }),
+      );
+      await screen.findByRole(
+        "button",
+        { name: /Download filled PDF/ },
+        { timeout: 30_000 },
+      );
+      return document.body.textContent;
+    };
+    await open(await requiredForm());
+    const none = await summary();
+    expect(none).toContain("No answers changed");
+    expect(none).not.toContain("0 fields filled");
+    cleanup();
+
+    await open(await requiredForm());
+    fireEvent.change(inputFor("applicant.surname"), {
+      target: { value: "Lovelace" },
+    });
+    const one = await summary();
+    expect(one).toContain("1 field filled");
+    expect(one).not.toContain("No answers changed");
   });
 
   it("emptyRequiredFields: every kind's empty, and nothing else", () => {

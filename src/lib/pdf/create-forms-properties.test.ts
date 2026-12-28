@@ -232,6 +232,38 @@ describe("per-field properties (audit create-forms#5)", () => {
     expect(d.get(PDFName.of("Q"))).toBeUndefined();
   });
 
+  it("a size nobody touched is saved as automatic, like one set to Auto", async () => {
+    // Audit wave 14, forms-1: the card shows an untouched size as "Auto (fit
+    // the box)", and the file said "/Helvetica 78 Tf" for a notes box: the
+    // size pdf-lib worked out for the EMPTY box. Every answer was then drawn
+    // that large, and only its first words were left on the page.
+    const notes = { ...at(1), y: 400, width: 380, height: 90 };
+    const out = await createFormFields(await blank(), [
+      { type: "text", name: "notes", ...notes, multiline: true },
+      { type: "text", name: "line", ...at(0) },
+      { type: "dropdown", name: "pick", ...at(2), options: ["A", "B"] },
+      { type: "optionlist", name: "list", ...at(3), options: ["A", "B"] },
+      // The controls: Auto picked by hand, and a size that WAS chosen.
+      { type: "text", name: "auto", ...at(6), fontSize: 0 },
+      { type: "text", name: "fixed", ...at(7), fontSize: 14 },
+    ]);
+    const { byName } = await readerView(out.bytes);
+    const sizes = Object.fromEntries(
+      [...byName].map(([name, a]) => [
+        name,
+        (a.defaultAppearanceData as { fontSize: number }).fontSize,
+      ]),
+    );
+    expect(sizes).toEqual({
+      notes: 0,
+      line: 0,
+      pick: 0,
+      list: 0,
+      auto: 0,
+      fixed: 14,
+    });
+  });
+
   it("refuses combinations a reader cannot honour, in words", () => {
     // The engine refuses these too (createFormFields runs the same check).
     const problems = (spec: NewFormField) => propertyProblems(spec);

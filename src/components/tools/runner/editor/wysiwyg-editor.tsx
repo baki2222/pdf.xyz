@@ -328,6 +328,35 @@ function markSelectedText(
   };
 }
 
+/** What a click without a drag places: the tool's usual size, around `at`. */
+function makeObjectAt(
+  tool: Tool,
+  page: number,
+  at: Pt,
+  frame: { width: number; height: number },
+  defaults: Defaults,
+  id: string,
+): EditorObject | null {
+  const size = CLICK_SIZE[tool] ?? { width: 100, height: 60 };
+  const rect = {
+    x: Math.max(0, Math.min(at.x - size.width / 2, frame.width - size.width)),
+    y: Math.max(
+      0,
+      Math.min(at.y - size.height / 2, frame.height - size.height),
+    ),
+    ...size,
+  };
+  return makeObject(
+    tool,
+    page,
+    rect,
+    { x: rect.x, y: rect.y },
+    { x: rect.x + rect.width, y: rect.y + rect.height },
+    defaults,
+    id,
+  );
+}
+
 /** What a stroke of the pen, or of the highlighter pen, starts with. */
 function penStyle(defaults: Defaults, marker: boolean) {
   return marker
@@ -337,6 +366,12 @@ function penStyle(defaults: Defaults, marker: boolean) {
 
 /** One click places one of these where it lands (and the tool stays on). */
 const QUICK: ReadonlySet<Tool> = new Set(["date", "initials", "name", "check"]);
+
+/** One click opens one of these where it lands, to be typed in. */
+const TYPED_IN: ReadonlySet<Tool> = new Set(["text", "note", "comment"]);
+
+/** Said after "tap or click a page", for whoever has no pointer. */
+const OR_ENTER = "Or press Enter, then move it with the arrow keys.";
 
 /** A long press (touch) selects what is under the finger, in any tool. */
 const LONG_PRESS_MS = 450;
@@ -637,6 +672,14 @@ export function WysiwygEditor({
     pages: ReadonlySet<number>;
   } | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  /**
+   * A press that picks an item prevents its default, and with it the focus that
+   * the pages would get. The tool button kept it, and Enter was for the button.
+   */
+  const focusPages = useCallback(() => {
+    if (!viewport.current?.contains(document.activeElement))
+      viewport.current?.focus({ preventScroll: true });
+  }, []);
   const pageEls = useRef(new Map<number, HTMLDivElement>());
   const drag = useRef<Drag | null>(null);
   const longPress = useRef<{
@@ -1684,15 +1727,16 @@ export function WysiwygEditor({
         dispatch({ type: "tool", tool: "image" });
         dispatch({
           type: "say",
-          message: "Image ready: tap or click a page to place it",
+          message: `Image ready: tap or click a page to place it. ${OR_ENTER}`,
         });
+        focusPages();
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "That image can't be used.",
         );
       }
     },
-    [dispatch, setError],
+    [dispatch, focusPages, setError],
   );
 
   const placePending = useCallback(
@@ -1891,15 +1935,6 @@ export function WysiwygEditor({
     },
     [scale],
   );
-
-  /**
-   * A press that picks an item prevents its default, and with it the focus that
-   * the pages would get. The tool button kept it, and Enter was for the button.
-   */
-  const focusPages = useCallback(() => {
-    if (!viewport.current?.contains(document.activeElement))
-      viewport.current?.focus({ preventScroll: true });
-  }, []);
 
   const onPagePointerDown = useCallback(
     (e: Press, page: number) => {
@@ -2344,25 +2379,11 @@ export function WysiwygEditor({
             );
           }
           if (!dragged && !obj) {
-            const size = CLICK_SIZE[d.tool] ?? { width: 100, height: 60 };
-            const f = frames[d.page]!;
-            const rect = {
-              x: Math.max(
-                0,
-                Math.min(d.start.x - size.width / 2, f.width - size.width),
-              ),
-              y: Math.max(
-                0,
-                Math.min(d.start.y - size.height / 2, f.height - size.height),
-              ),
-              ...size,
-            };
-            obj = makeObject(
+            obj = makeObjectAt(
               d.tool,
               d.page,
-              rect,
-              { x: rect.x, y: rect.y },
-              { x: rect.x + rect.width, y: rect.y + rect.height },
+              d.start,
+              frames[d.page]!,
               s.defaults,
               d.id,
             );
@@ -2436,6 +2457,100 @@ export function WysiwygEditor({
   ]);
 
   /* ------------------------------ keyboard ------------------------------ */
+
+  /**
+   * Enter on the pages with a tool that places by one click: the item goes to
+   * the middle of what is seen, selected, for the arrow keys to move (wave 14,
+   * forms-5). Not the pens, which draw, nor the text markups, which go over
+   * words. False when the chosen tool places nothing this way.
+   */
+  const placeByKey = useCallback((): boolean => {
+    const s = stateRef.current;
+    const view = viewport.current;
+    const byClick =
+      QUICK.has(s.tool) ||
+      TYPED_IN.has(s.tool) ||
+      (s.tool === "image" && !!s.pending) ||
+      s.tool === "signature" ||
+      (PLACING.has(s.tool) && !TEXT_MARKUP_TOOLS.has(s.tool));
+    if (!view || !frames || !byClick) return false;
+    if (s.tool === "signature" && !s.pending) {
+      setSigning(true);
+      return true;
+    }
+    // The page with the most of itself on show, and the middle of that part.
+    const inView = view.getBoundingClientRect();
+    const onScreen = {
+      left: inView.left,
+      right: inView.right,
+      top: Math.max(inView.top, 0),
+      bottom: Math.min(inView.bottom, innerHeight),
+    };
+    const seen = onScreen.bottom - onScreen.top > 40 ? onScreen : inView;
+    let best: { page: number; at: Pt; area: number } | null = null;
+    for (const [page, el] of pageEls.current) {
+      const r = el.getBoundingClientRect();
+      const left = Math.max(r.left, seen.left);
+      const right = Math.min(r.right, seen.right);
+      const top = Math.max(r.top, seen.top);
+      const bottom = Math.min(r.bottom, seen.bottom);
+      const area = Math.max(0, right - left) * Math.max(0, bottom - top);
+      if (area > (best?.area ?? 0))
+        best = {
+          page,
+          area,
+          at: screenToViewer(
+            (left + right) / 2 - r.left,
+            (top + bottom) / 2 - r.top,
+            scale,
+          ),
+        };
+    }
+    if (!best) return false;
+    const { page, at } = best;
+    if (TYPED_IN.has(s.tool)) {
+      const sticky = s.tool === "comment";
+      startText(s.tool === "text" ? "text" : "note", page, at, sticky);
+      return true;
+    }
+    if (QUICK.has(s.tool)) {
+      placeQuick(s.tool, page, at);
+      // Without a name there is nothing to place yet, and it is asked for.
+      if ((s.tool === "initials" || s.tool === "name") && !personName(s))
+        return true;
+    } else if (!placePending(page, at)) {
+      const obj = makeObjectAt(
+        s.tool,
+        page,
+        at,
+        frames[page]!,
+        s.defaults,
+        newObjectId(),
+      );
+      if (!obj) return false;
+      commitAdd(obj, "");
+      dispatch({ type: "tool", tool: "select" });
+      dispatch({ type: "select", ids: [obj.id] });
+    }
+    dispatch({
+      type: "say",
+      // A link's address field takes the focus as the link is placed.
+      message:
+        s.tool === "link"
+          ? "Placed in the middle of the page view. Type its address in the panel."
+          : "Placed in the middle of the page view. The arrow keys move it.",
+    });
+    return true;
+  }, [
+    commitAdd,
+    dispatch,
+    frames,
+    personName,
+    placePending,
+    placeQuick,
+    scale,
+    startText,
+  ]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -2549,6 +2664,15 @@ export function WysiwygEditor({
       const elsewhere =
         active?.closest("button, a, [role]") &&
         !active.closest("[data-object-id], [data-editor-viewport]");
+      if (
+        e.key === "Enter" &&
+        s.selected.length === 0 &&
+        active === viewport.current &&
+        placeByKey()
+      ) {
+        e.preventDefault();
+        return;
+      }
       if (e.key === "Enter" && s.selected.length === 1 && !elsewhere) {
         const obj = s.objects.find((o) => o.id === s.selected[0]);
         if (
@@ -2576,6 +2700,7 @@ export function WysiwygEditor({
     finding,
     nudge,
     pasteObjects,
+    placeByKey,
     seeking,
     signing,
     toggleSeeking,
@@ -2632,7 +2757,8 @@ export function WysiwygEditor({
   ) : (
     <p className="text-muted text-xs leading-relaxed">
       Pick a tool, then tap or click a page to place it. Select an item to move
-      it, resize it from its handles, or change its style here.
+      it, resize it from its handles, or change its style here. With a keyboard,
+      Enter on the pages places it and the arrow keys move it.
     </p>
   );
 
@@ -2871,8 +2997,9 @@ export function WysiwygEditor({
               dispatch({ type: "defaults", patch: { person: { name } } });
               dispatch({
                 type: "say",
-                message: `${state.tool === "initials" ? `Initials ${initialsOf(name)}` : "Name"} ready: tap or click a page to place`,
+                message: `${state.tool === "initials" ? `Initials ${initialsOf(name)}` : "Name"} ready: tap or click a page to place it. ${OR_ENTER}`,
               });
+              focusPages();
             }}
           >
             <label htmlFor={askNameId}>
@@ -2910,7 +3037,10 @@ export function WysiwygEditor({
               data-signature-ready=""
               className="border-line bg-panel rounded-panel flex flex-wrap items-center justify-between gap-2 border px-3.5 py-2 text-sm"
             >
-              <span>Tap or click a page to place your signature.</span>
+              <span>
+                <span>Tap or click a page to place your signature.</span>
+                {!narrow && <span className="text-muted"> {OR_ENTER}</span>}
+              </span>
               <button
                 type="button"
                 onClick={() => setSigning(true)}
@@ -2923,17 +3053,20 @@ export function WysiwygEditor({
 
         {signing && (
           <SignaturePanel
-            onClose={() => setSigning(false)}
+            onClose={() => {
+              setSigning(false);
+              focusPages();
+            }}
             onReady={(pending, notice) => {
               dispatch({ type: "pending", pending });
               dispatch({ type: "tool", tool: "signature" });
               setSigning(false);
+              // The panel goes, with the button that had the focus.
+              focusPages();
               dispatch({
                 type: "say",
                 // A save that did not happen is said, not swallowed (audit #50).
-                message: notice
-                  ? `Signature ready: tap or click a page to place it. ${notice}`
-                  : "Signature ready: tap or click a page to place it",
+                message: `Signature ready: tap or click a page to place it. ${OR_ENTER}${notice ? ` ${notice}` : ""}`,
               });
             }}
           />
@@ -4155,7 +4288,13 @@ function TextEditor({
           (e.key === "Enter" && (e.ctrlKey || e.metaKey))
         ) {
           e.preventDefault();
-          onDone();
+          // Back to the pages, whose keys come next; losing the focus is what
+          // finishes the text. Else the focus went with the box.
+          const view = e.currentTarget.closest<HTMLElement>(
+            "[data-editor-viewport]",
+          );
+          if (view) view.focus({ preventScroll: true });
+          else onDone();
         }
       }}
       className="outline-accent absolute resize-none overflow-hidden border-0 bg-transparent p-0 outline-2 outline-offset-2 outline-dashed"

@@ -424,7 +424,11 @@ describe("Sign PDF says when 'Save for next time' could not save", () => {
 
   it("CONTROL: storage that keeps it — no notice", async () => {
     const said = await typeAndUse();
-    expect(said).toBe("Signature ready: tap or click a page to place it");
+    // The way on by keyboard is part of it since wave 14, forms-5: this line is
+    // what a screen reader says, and it named only a tap or a click.
+    expect(said).toBe(
+      "Signature ready: tap or click a page to place it. Or press Enter, then move it with the arrow keys.",
+    );
     // Health check: the save really happened, so the control is not vacuous.
     expect(localStorage.length).toBeGreaterThan(0);
   }, 20_000);

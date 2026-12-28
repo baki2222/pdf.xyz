@@ -1,5 +1,6 @@
 import type { isolatePageContent as IsolatePageContent } from "./content-isolation";
 import type { PDFDict, PDFDocument, PDFEmbeddedPage, PDFPage } from "pdf-lib";
+import type { drawFieldIn } from "./auto-text";
 import type { repairFieldTree } from "./form-tree";
 import { PdfDecodeBudgetError, asDecodeBudgetRefusal } from "./decode-budget";
 import { PdfEncryptedError, PdfEngineError } from "./engine";
@@ -696,11 +697,15 @@ function sendNewestStreamToBack(lib: PdfLibModule, page: PDFPage): void {
  * "Maximum call stack size exceeded" out of n-up, and a diamond hung it
  * (`res2-field-trees.test.ts`). A tree too deep to repair throws the typed
  * unreadable refusal.
+ *
+ * `draw` is `./auto-text`'s, handed in for the same reason: this module is in
+ * a tool page's first load. The caller fetches it for a file with a form.
  */
 export function drawFieldValues(
   lib: PdfLibModule,
   doc: PDFDocument,
   repair: typeof repairFieldTree,
+  draw: typeof drawFieldIn | undefined,
 ): string[] {
   const { PDFBool, PDFDict, PDFName, PDFSignature } = lib;
   const { PDFDropdown, PDFOptionList, PDFTextField } = lib;
@@ -737,11 +742,8 @@ export function drawFieldValues(
     } catch {
       drawable = false;
     }
-    const redraw = (
-      field as { defaultUpdateAppearances?: (f: typeof font) => void }
-    ).defaultUpdateAppearances;
     try {
-      if (drawable) redraw?.call(field, font);
+      if (drawable) draw?.(lib, field, font);
     } catch {
       drawable = false;
     }

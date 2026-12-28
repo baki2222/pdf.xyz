@@ -60,9 +60,21 @@ export async function embedSourcePages(
   const optionalContent = ocProperties
     ? import("./optional-content")
     : undefined;
+  // Only a file with a form fetches the code that draws its answers.
+  const autoText = source.catalog.lookupMaybe(
+    lib.PDFName.of("AcroForm"),
+    lib.PDFDict,
+  )
+    ? import("./auto-text")
+    : undefined;
   const marks = ocProperties ? markGroups(lib, ocProperties) : [];
   // Values a viewer draws from /V alone get an appearance to bake first.
-  const undrawnFields = drawFieldValues(lib, source, repairFieldTree);
+  const undrawnFields = drawFieldValues(
+    lib,
+    source,
+    repairFieldTree,
+    (await autoText)?.drawFieldIn,
+  );
   // A page with no content stream draws nothing; it still takes its place.
   const drawable = pages
     .map((page, index) => {

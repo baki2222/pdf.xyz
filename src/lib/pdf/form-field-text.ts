@@ -9,6 +9,7 @@ import {
   PDFOperatorNames,
   PDFOptionList,
   PDFStream,
+  PDFString,
   PDFTextField,
   adjustDimsForRotation,
   cleanText,
@@ -22,6 +23,11 @@ import {
   type PDFField,
   type PDFFont,
 } from "pdf-lib";
+import {
+  MULTILINE_AUTO_SIZE,
+  defaultAppearanceFor,
+  statedSize,
+} from "./auto-text";
 import { loadCoverage, packCovers } from "./font-coverage";
 import { FONT_PACKS, isSignalCodePoint, type FontPack } from "./font-packs";
 import { embedDrawingFont } from "./unicode-font";
@@ -451,22 +457,19 @@ const LEADING = 1.2;
 const wholeSize = (size: number) =>
   Math.min(MAX_SIZE, Math.max(MIN_SIZE, Math.floor(size) || MIN_SIZE));
 
-/** The largest whole size at which `fits` holds; `fits` only ever turns off. */
+/**
+ * The largest whole size at which `fits` holds, no larger than an ordinary
+ * line of text (`auto-text.ts`); `fits` only ever turns off.
+ */
 function largestSize(fits: (size: number) => boolean): number {
   let low = MIN_SIZE;
-  let high = MAX_SIZE;
+  let high = MULTILINE_AUTO_SIZE;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
     if (fits(middle)) low = middle;
     else high = middle - 1;
   }
   return low;
-}
-
-/** The size the last `Tf` of a default appearance states, if any. */
-function statedSize(da: string | undefined): number | undefined {
-  const size = [...(da ?? "").matchAll(/\/\S+\s+(\d*\.\d+|\d+)\s+Tf/g)].pop();
-  return size ? Number(size[1]) : undefined;
 }
 
 /* ------------------------------------------------------------------ *
@@ -588,8 +591,18 @@ function drawWidget(
     height: Math.abs(outer.height - inset * 2),
   };
 
+  // A size handed down by the form counts in a box of several lines, as in
+  // `auto-text.ts`; a single line goes on filling its box without one.
   const da =
-    widget.getDefaultAppearance() ?? field.acroField.getDefaultAppearance();
+    widget.getDefaultAppearance() ??
+    field.acroField.getDefaultAppearance() ??
+    (multiline
+      ? defaultAppearanceFor(
+          { PDFDict, PDFHexString, PDFName, PDFString },
+          field,
+          widget,
+        )
+      : undefined);
   const stated = statedSize(da) || undefined;
   const letters = (text: string) => lettersOf(text, faces);
 

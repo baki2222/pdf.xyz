@@ -560,7 +560,7 @@ describe("applyFormValues — the rest of the form is left as it was (audit #15)
   it("a field whose redraw throws is reported invalid AND left as it was", async () => {
     const bytes = await prefilledTextPdf();
     const spy = vi
-      .spyOn(PDFTextField.prototype, "defaultUpdateAppearances")
+      .spyOn(PDFTextField.prototype, "updateAppearances")
       .mockImplementation(() => {
         throw new Error("layout failed");
       });

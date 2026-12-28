@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { ScanSearch, Search, X } from "lucide-react";
 import {
   MAX_FOUND,
@@ -39,6 +39,7 @@ const KIND_LABEL: Record<FoundKind, string> = {
 
 export function RedactFindPanel({
   bytes,
+  drawNote,
   found,
   chosen,
   onFound,
@@ -47,6 +48,8 @@ export function RedactFindPanel({
   onClear,
 }: {
   bytes: Uint8Array;
+  /** Where a box can be drawn on the page, said when there is no text. */
+  drawNote?: ReactNode;
   found: readonly FoundText[];
   chosen: ReadonlySet<string>;
   onFound: (matches: FoundText[]) => void;
@@ -335,7 +338,10 @@ export function RedactFindPanel({
         )}
         {error && <ErrorNote message={error} />}
         {noTextAtAll && (
-          <NoSelectableTextNote extra="Then search the recognized copy here, or draw areas by position below." />
+          <>
+            <NoSelectableTextNote extra="Then search the recognized copy here, or enter areas by position below." />
+            {drawNote}
+          </>
         )}
         {someNoText && (
           <p className="text-muted text-xs">
