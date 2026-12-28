@@ -9,7 +9,7 @@ import { resolveNativeEpubConfig } from "./native-config";
 
 /**
  * EPUB to PDF's dependencies: the HTML renderer's Chromium — the same binary,
- * kill switch, time bound and output cap (`PDFXYZ_HTML_RENDER_*`) — with this
+ * kill switch, time, memory and output bounds (`PDFXYZ_HTML_RENDER_*`) — with this
  * engine's own input ceiling (`./native-config`).
  */
 export function nativeEpubRenderDeps(
@@ -23,6 +23,6 @@ export function nativeEpubRenderDeps(
     ...(available
       ? { chromium: createNativeChromiumPdfRunner(html, seams) }
       : {}),
-    limits: { maxInputBytes: epub.maxInputBytes, timeoutMs: html.timeoutMs },
+    limits: { maxInputBytes: epub.maxInputBytes },
   };
 }

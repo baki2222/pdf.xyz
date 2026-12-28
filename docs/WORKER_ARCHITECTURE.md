@@ -396,6 +396,37 @@ out, whose files this worker makes itself.
   heartbeat's `isolatedReading` (the four tools and OCR) and `isolatedEditing` (the
   tools that change a PDF) are each proved by running them.
 
+### Printing with Chromium: one browser a job, and its limits
+
+HTML to PDF, Webpage to PDF, EPUB to PDF, SVG to PDF and the PDF of a translation all
+print through `withBrowser` in `src/lib/workers/html-render/native.ts`: one browser for the
+job, ended with SIGKILL on every path out of it, whatever the page did.
+
+| Limit          | Default | Variable                              |
+| -------------- | ------- | ------------------------------------- |
+| Time           | 120 s   | `PDFXYZ_HTML_RENDER_TIMEOUT_MS`       |
+| Output         | 100 MB  | `PDFXYZ_HTML_RENDER_MAX_OUTPUT_BYTES` |
+| Input          | 20 MB   | `PDFXYZ_HTML_RENDER_MAX_INPUT_BYTES`  |
+| Memory (Linux) | 5 GB    | `PDFXYZ_HTML_RENDER_MAX_MEMORY_BYTES` |
+
+- **Memory** (2026-12-28, `memory-watch.ts`) is what the browser and every process
+  under it hold together, read from `/proc` ten times a second. Where it cannot be read
+  (not Linux) nothing is limited. It cannot be turned off: a caller or an environment
+  that names no number gets the default.
+- SVG to PDF has a number of its own, 4 GB (`PDFXYZ_SVG_MAX_MEMORY_BYTES`), and counts a
+  drawing's parts before it draws it.
+- **What the job becomes.** Past the memory limit an HTML file, a ZIP, a webpage, a
+  drawing and a book are refused at once and for good, each in its own words. A translation is
+  delivered without its PDF, as after the time limit, with its tokens counted.
+- **The number.** A worker runs one job at a time, so one such browser is there at once.
+  The rest of the host is for the daemon, its spares, the malware scanner and the small
+  browser of a start-up proof. A second worker on the same host needs the 5 GB again.
+  Ordinary pages meet the time limit first: none of those measured in the worker image
+  held 4.4 GB.
+- `src/lib/workers/chromium-memory.guard.test.ts` finds every module that starts a
+  browser and every one that prints with one, and fails when a new one has no limit or
+  no answer for a page past it.
+
 ### Reading everything else in the daemon
 
 Office files, EPUB, HTML, CSS, CSV and the text that native engines print are read

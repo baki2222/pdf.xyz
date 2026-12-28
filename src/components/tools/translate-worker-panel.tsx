@@ -268,6 +268,7 @@ const DRAW_FAILURES: ReadonlySet<TranslatePdfReason> = new Set([
   "render_failed",
   "timeout",
   "too_large",
+  "out_of_memory",
   "not_conserved",
 ]);
 

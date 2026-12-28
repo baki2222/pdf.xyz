@@ -55,7 +55,8 @@ import { workerBatchPageSentence } from "@/lib/batch/worker-copy";
  *    chapter's first page, as every one did until then;
  *  - limits: ./native-config.ts and the HTML renderer's time bound
  *    (resolveNativeHtmlRenderConfig().timeoutMs, overridable on the worker by
- *    PDFXYZ_HTML_RENDER_TIMEOUT_MS; production's env was not read).
+ *    PDFXYZ_HTML_RENDER_TIMEOUT_MS; production's env was not read), and its
+ *    memory bound (maxMemoryBytes, since 2026-12-28).
  */
 
 const LINK_MINUTES = DEFAULT_RETENTION.outputTtlMinutes;
@@ -155,7 +156,7 @@ const content: ToolContent = {
     },
     {
       q: "How large a book can it convert?",
-      a: `One .epub of up to ${CEILING_TEXT}; a larger one is refused as soon as you pick it, before anything is uploaded. Inside it, at most ${EPUB_MAX_SPINE_ITEMS} chapter files, ${EPUB_MAX_ENTRIES.toLocaleString("en-US")} files in all and ${EPUB_MAX_UNPACKED_BYTES / MIB} MB once unpacked; a book over any of these is refused with a note naming the limit. Printing has ${SECONDS} seconds; a book that takes longer is stopped, and converting it in parts helps.`,
+      a: `One .epub of up to ${CEILING_TEXT}; a larger one is refused as soon as you pick it, before anything is uploaded. Inside it, at most ${EPUB_MAX_SPINE_ITEMS} chapter files, ${EPUB_MAX_ENTRIES.toLocaleString("en-US")} files in all and ${EPUB_MAX_UNPACKED_BYTES / MIB} MB once unpacked; a book over any of these is refused with a note naming the limit. Printing has ${SECONDS} seconds and a fixed amount of our server's memory; a book that needs more of either is stopped, and converting it in parts helps.`,
     },
   ],
 

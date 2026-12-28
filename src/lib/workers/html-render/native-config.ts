@@ -38,6 +38,25 @@ const DEFAULT_CANDIDATES = [
  */
 export const HTML_RENDER_DEFAULT_MAX_INPUT_BYTES = 20 * 1024 * 1024;
 
+/**
+ * The most memory a browser and the processes under it may hold while it
+ * prints one job, in bytes (`./memory-watch`). It bounds HTML, Webpage and
+ * EPUB to PDF and the PDF Translate makes;
+ * `PDFXYZ_HTML_RENDER_MAX_MEMORY_BYTES` sets another number, and nothing
+ * turns it off.
+ *
+ * A worker runs one job at a time (`../daemon/daemon.ts`), so one such browser
+ * is there at once, and beside it only a small one while a new worker proves
+ * itself, the daemon, its waiting children and the malware scanner. A PDF's
+ * reader (`ISOLATED_RSS_MB`) never runs together with it. A second worker on
+ * the same host would need the room again.
+ *
+ * 5 GiB, so that no ordinary page is refused for memory: measured in the
+ * worker image on 2026-12-28, reports, books, photos and plain text all
+ * finished or met the time limit below 4.4 GiB.
+ */
+export const HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES = 5120 * 1024 * 1024;
+
 export interface NativeHtmlRenderConfig {
   enabled: boolean;
   candidates: string[];
@@ -98,6 +117,10 @@ export function resolveNativeHtmlRenderConfig(
     maxOutputBytes: parsePositiveInt(
       env.PDFXYZ_HTML_RENDER_MAX_OUTPUT_BYTES,
       100 * 1024 * 1024,
+    ),
+    maxMemoryBytes: parsePositiveInt(
+      env.PDFXYZ_HTML_RENDER_MAX_MEMORY_BYTES,
+      HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES,
     ),
     ...(tmpDir ? { tmpDir } : {}),
   };

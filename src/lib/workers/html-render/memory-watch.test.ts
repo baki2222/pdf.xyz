@@ -1,8 +1,7 @@
 // @vitest-environment node
 /**
  * The limit on a browser's memory, on a /proc written here: the numbers are
- * Linux's own format, and the browser it stops for real is in
- * `../svg-to-pdf/svg-to-pdf.chromium.test.ts` and the worker image's proof.
+ * Linux's own format. What a render makes of it is in `memory-limit.test.ts`.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,6 +27,10 @@ process_(22, 21, 700, 50);
 process_(23, 21);
 // Another browser's page.
 process_(31, 30, 9000);
+// Read while one ended and its number was given to the other's child: each is
+// said to be under the other.
+process_(41, 42, 5);
+process_(42, 41, 6);
 mkdirSync(path.join(proc, "sys"));
 mkdirSync(path.join(proc, "24"));
 
@@ -37,6 +40,10 @@ describe("what a browser holds", () => {
     expect(treeMemory(22, proc)).toBe(750 * 1024);
   });
 
+  it("counts each process once, however the numbers point", () => {
+    expect(treeMemory(41, proc)).toBe((5 + 6) * 1024);
+  });
+
   it("is not known for one that is gone, or without /proc", () => {
     expect(treeMemory(99, proc)).toBeNull();
     expect(treeMemory(20, path.join(proc, "nowhere"))).toBeNull();
@@ -44,6 +51,25 @@ describe("what a browser holds", () => {
 });
 
 describe("the watch", () => {
+  it("takes a look that failed for no answer, and looks again", async () => {
+    vi.useFakeTimers();
+    try {
+      const read = vi
+        .fn(() => 11)
+        .mockImplementationOnce(() => {
+          throw new Error("EMFILE");
+        });
+      const said = vi.fn();
+      watchMemory(7, 10, read).exceeded.catch(said);
+      await vi.advanceTimersToNextTimerAsync();
+      expect(said).not.toHaveBeenCalled();
+      await vi.advanceTimersToNextTimerAsync();
+      expect(said).toHaveBeenCalledWith(new RenderMemoryError(10));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("rejects once it is over the limit, not at it, and not when it is unknown", async () => {
     vi.useFakeTimers();
     try {

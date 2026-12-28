@@ -713,6 +713,33 @@ describe.skipIf(!BIN)(
       );
     });
 
+    it("names the drawing it stopped at for memory, not the one before it", async () => {
+      let at = 0;
+      const { printer, ...deps } = nativeSvgToPdfDeps(ENV, {
+        ...FOUND,
+        memoryOf: () => (at === 0 ? 1 : 2 ** 40),
+      });
+      const files = [
+        { name: "first.svg", bytes: svgBytes(svg(INK)) },
+        // Still being drawn when the next look comes.
+        { name: "second.svg", bytes: svgBytes(slowDrawing()) },
+      ];
+      const run = await runSvgToPdf(files, {
+        ...deps,
+        printer: {
+          print: (drawings, place, run) =>
+            printer!.print(drawings, place, {
+              ...run,
+              started(index) {
+                run?.started?.(index);
+                at = index;
+              },
+            }),
+        },
+      });
+      expect(refusal(run)).toMatch(/^refused: second\.svg needs more memory/);
+    });
+
     it("answers a drawing that takes too much memory, stops it, and takes the next", async () => {
       const held = `data:image/svg+xml;base64,${Buffer.from(manyCopies(4)).toString("base64")}`;
       const files = [

@@ -38,7 +38,7 @@ const deps: EpubRenderDeps = {
       );
     },
   },
-  limits: { maxInputBytes: 50 * 1024 * 1024, timeoutMs: 60_000 },
+  limits: { maxInputBytes: 50 * 1024 * 1024 },
 };
 
 /** The job record the page reads, as the real chain builds it. */

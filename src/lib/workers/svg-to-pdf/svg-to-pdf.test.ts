@@ -20,7 +20,6 @@ import {
   RenderOutputTooLargeError,
   RenderTimeoutError,
 } from "../html-render/engine";
-import { RenderMemoryError } from "../html-render/memory-watch";
 import { ReadStoppedError } from "../isolate/stopped";
 import { createSvgToPdfProcessor, svgPdfName } from "../processor/svg-to-pdf";
 import { decodeDrawing } from "./decode";
@@ -488,6 +487,14 @@ describe("one job", () => {
         },
       },
     });
+    const stopped: SvgToPdfDeps = {
+      printer: {
+        print: async (texts, place, run) => [
+          ...(await print().print(texts.slice(0, 1), place, run)),
+          { ok: false, refusal: { reason: "too_much_memory" } },
+        ],
+      },
+    };
     const two = [file("a.svg"), file("b.svg")];
     for (const [deps, kind, words] of [
       [{}, "unsupported", /Chromium/],
@@ -503,7 +510,7 @@ describe("one job", () => {
         /With b\.svg the PDF came out larger/,
       ],
       [
-        failing(new RenderMemoryError(1)),
+        stopped,
         "refused",
         /^b\.svg needs more memory than our server gives one job\./,
       ],

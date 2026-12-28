@@ -11,6 +11,7 @@
  * pages' own policy lets them load nothing but the drawing.
  */
 import type { CdpConnection, CdpEvent } from "../html-render/cdp";
+import { RenderMemoryError } from "../html-render/memory-watch";
 import {
   instrument,
   noScripts,
@@ -76,7 +77,9 @@ export type DrawingRun =
    * The page's process ended: too much memory at once, or groups more than
    * about a thousand deep (seen 2026-12-28 on Windows).
    */
-  | { ok: false; refusal: { reason: "page_ended" } };
+  | { ok: false; refusal: { reason: "page_ended" } }
+  /** The browser was stopped: it held more than one job may. */
+  | { ok: false; refusal: { reason: "too_much_memory" } };
 
 /** `pixels`: the size is in px, whose length on paper is a choice. */
 export type PlaceDrawing = (
@@ -137,7 +140,8 @@ export function createDrawingPrinter(
     drawings: readonly string[],
     place: PlaceDrawing,
     started: ((index: number) => void) | undefined,
-  ): Promise<DrawingRun[]> {
+    out: DrawingRun[],
+  ): Promise<void> {
     /** What the two pages and the drawing are, while they are being loaded. */
     const served = new Map<
       string,
@@ -349,7 +353,6 @@ export function createDrawingPrinter(
       };
     };
 
-    const out: DrawingRun[] = [];
     let printed = 0;
     for (const [index, text] of drawings.entries()) {
       started?.(index);
@@ -365,13 +368,21 @@ export function createDrawingPrinter(
       if (!run.ok) break;
       printed += run.drawing.pdf.byteLength;
     }
-    return out;
   }
 
   return {
-    print: (drawings, place, run = {}) =>
-      runner.withBrowser(run.signal, (cdp) =>
-        printAll(cdp, drawings, place, run.started),
-      ),
+    async print(drawings, place, run = {}) {
+      const out: DrawingRun[] = [];
+      try {
+        await runner.withBrowser(run.signal, (cdp) =>
+          printAll(cdp, drawings, place, run.started, out),
+        );
+      } catch (error) {
+        if (!(error instanceof RenderMemoryError)) throw error;
+        // It was drawing the one after those that are done.
+        return [...out, { ok: false, refusal: { reason: "too_much_memory" } }];
+      }
+      return out;
+    },
   };
 }

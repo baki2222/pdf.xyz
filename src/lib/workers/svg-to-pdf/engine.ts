@@ -26,7 +26,6 @@ import {
   RenderOutputTooLargeError,
   RenderTimeoutError,
 } from "../html-render/engine";
-import { RenderMemoryError } from "../html-render/memory-watch";
 import { ReadStoppedError } from "../isolate/stopped";
 import { decodeDrawing, type DecodeRefusal } from "./decode";
 import {
@@ -295,8 +294,6 @@ export async function runSvgToPdf(
         reason: "timeout",
         message: `${name} was still being drawn after ${Math.round(error.timeoutMs / 1000)} seconds, the most one job may take. ${NOTHING_MADE}${others ? `${others} save` : " Save"} a simpler version, with fewer copies and effects.`,
       };
-    if (error instanceof RenderMemoryError)
-      return refused(at, { reason: "too_much_memory" });
     if (error instanceof RenderOutputTooLargeError)
       return {
         ok: false,

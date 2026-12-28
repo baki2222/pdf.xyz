@@ -99,7 +99,7 @@ function resolveImport(
   throw new Error(`unresolvable import "${spec}" in ${rel(fromFile, root)}`);
 }
 
-function parse(file: string): TS.SourceFile {
+export function parse(file: string): TS.SourceFile {
   return ts.createSourceFile(
     file,
     readFileSync(file, "utf8"),

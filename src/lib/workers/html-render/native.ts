@@ -29,6 +29,7 @@ import {
   type RequestDecision,
 } from "./network";
 import {
+  HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES,
   resolveNativeHtmlRenderConfig,
   type NativeHtmlRenderConfig,
 } from "./native-config";
@@ -602,6 +603,13 @@ export function createNativeChromiumPdfRunner(
   const launch = seams.launch ?? defaultChromiumLaunch;
   const fs = seams.fs ?? defaultFs;
   const baseTmp = config.tmpDir ?? tmpdir();
+  // Here and not only in the resolver: no caller can print without a limit on
+  // memory by leaving the field out (`../chromium-memory.guard.test.ts`).
+  config = {
+    ...config,
+    maxMemoryBytes:
+      config.maxMemoryBytes ?? HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES,
+  };
   const binary =
     probeChromiumFromConfig(config, seams) ??
     config.candidates[0] ??
