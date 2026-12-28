@@ -3996,7 +3996,7 @@ export const guides: Guide[] = [
         id: "clean-up",
         heading: `${SCAN_ORIGINAL}, ${SCAN_DOCUMENT} or ${SCAN_BW}`,
         body: [
-          `${SCAN_ORIGINAL} keeps the photo's colours, which suits a page with a coloured stamp, a photo or highlighter you need to see. ${SCAN_DOCUMENT} is the starting choice: it makes the page grayscale and stretches the contrast, so off-white paper becomes white and faint print becomes dark, while keeping the grey tones of a pencil note or a signature.`,
+          `${SCAN_ORIGINAL} keeps the photo's colours, which suits a page with a coloured stamp, a photo or highlighter you need to see. ${SCAN_DOCUMENT} is the starting choice: it makes the page grayscale, lifts the shaded parts and stretches the contrast, so off-white paper and paper in a light shadow become white and faint print becomes dark, while keeping the grey tones of a pencil note or a signature.`,
           `${SCAN_BW} turns every pixel pure black or pure white and gives the smallest file, which makes it the best choice for typed text. Each pixel is compared with the brightness of the area around it rather than with one fixed level, so a shadow across one corner of the paper still reads as paper instead of turning black.`,
           `The Clean-up choice sets every page. Each page in the Pages list also has its own Clean-up list, so a page with a coloured stamp can stay ${SCAN_ORIGINAL} among pages of typed text; pressing a Clean-up choice again sets every page once more.`,
         ],
@@ -4044,7 +4044,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-30",
-    updated: "2026-12-22",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-edit-pdf-metadata",

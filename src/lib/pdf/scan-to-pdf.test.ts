@@ -73,18 +73,25 @@ describe("scan-enhance", () => {
   it("document: one channel, stretched to (nearly) the full range", () => {
     const rgba = photo(80, 60);
     const before = luminance(rgba);
-    const after = documentPlane(rgba);
+    const after = documentPlane(rgba, 80, 60);
     expect(after.length).toBe(80 * 60);
     const range = (p: Uint8Array) => Math.max(...p) - Math.min(...p);
     expect(range(after)).toBeGreaterThan(range(before));
     expect(Math.min(...after)).toBeLessThanOrEqual(5);
     expect(Math.max(...after)).toBeGreaterThanOrEqual(250);
-    // Order is kept: a darker input pixel is never lighter after.
+    // Order is kept: a darker input pixel is never lighter after. HISTORY:
+    // exact until 2026-12-28, when each part of the page began to be measured
+    // against the paper around it (scan-even-light.ts): two neighbours with
+    // slightly different light may now swap by a few levels out of 255.
+    let compared = 0;
     for (let i = 1; i < before.length; i += 1) {
+      if (i % 80 === 0) continue; // the next row starts in other light
       if (before[i]! < before[i - 1]!) {
-        expect(after[i]!).toBeLessThanOrEqual(after[i - 1]!);
+        compared += 1;
+        expect(after[i]!).toBeLessThanOrEqual(after[i - 1]! + 4);
       }
     }
+    expect(compared).toBeGreaterThan(1000);
   });
 
   it("bw: only 0 and 255, ink black and the shadowed paper still white", () => {
@@ -252,7 +259,7 @@ describe("scansToPdf", () => {
   });
 
   it("document stores ONE channel (DeviceGray), never RGB", async () => {
-    const plane = documentPlane(pixels);
+    const plane = documentPlane(pixels, w, h);
     const { bytes, pages } = await scansToPdf(
       [{ enhancement: "document", plane, width: w, height: h }],
       "letter",
@@ -267,7 +274,7 @@ describe("scansToPdf", () => {
 
   it("control: the document plane as a one-component JPEG is gray too", () => {
     // The JPEG branch of "document" — whichever encoding wins, it is gray.
-    const jpeg = encodeGrayJpeg(documentPlane(pixels), w, h, 0.85);
+    const jpeg = encodeGrayJpeg(documentPlane(pixels, w, h), w, h, 0.85);
     expect(jpeg[0]).toBe(0xff);
     expect(jpeg[1]).toBe(0xd8);
   });
