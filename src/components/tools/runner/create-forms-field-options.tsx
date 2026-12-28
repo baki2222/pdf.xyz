@@ -91,9 +91,8 @@ function FieldProperties({
     draft.type === "text" ||
     draft.type === "dropdown" ||
     draft.type === "optionlist";
-  // Unset and 0 both read "Auto": either way the text is fitted to the box
-  // when the field is made, and choosing Auto writes 0, which also tells a
-  // reader that redraws the field to fit it again.
+  // Unset and 0 both read "Auto", and both are saved as 0, which tells
+  // whoever fills the field to fit the text (`afterAddToPage`).
   const fontSize = props.fontSize ? `${props.fontSize}` : "auto";
   const format = props.format;
   return (

@@ -125,9 +125,10 @@ export function beforeAddToPage(
 }
 
 /**
- * What is set AFTER `addToPage`: Auto's 0 back into /DA (pdf-lib writes its
- * own fitted size there when it draws, and a reader that redraws the field
- * should fit the text again), required, read-only, the tooltip, and the
+ * What is set AFTER `addToPage`: Auto's 0 back into /DA (pdf-lib writes the
+ * size it fitted to the still EMPTY box there when it draws, and whoever
+ * fills the field must fit the text again; a size nobody touched is Auto, as
+ * its card says), required, read-only, the tooltip, and the
  * format's scripts. The tooltip goes on the field AND each widget: the spec
  * puts /TU on the field, and pdf.js reads it from the widget only (measured:
  * an empty `alternativeText` with /TU on the parent alone).
@@ -139,7 +140,10 @@ export function afterAddToPage(
   doc: PDFDocument,
 ): void {
   const { PDFHexString, PDFName } = lib;
-  if (DRAWS_TEXT.has(spec.type) && spec.fontSize === AUTO_FONT_SIZE) {
+  if (
+    DRAWS_TEXT.has(spec.type) &&
+    (spec.fontSize ?? AUTO_FONT_SIZE) === AUTO_FONT_SIZE
+  ) {
     const da = (field as unknown as DaField).acroField;
     da.setDefaultAppearance(
       (da.getDefaultAppearance() ?? "").replace(
