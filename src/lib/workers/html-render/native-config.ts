@@ -47,11 +47,15 @@ export const HTML_RENDER_DEFAULT_MAX_INPUT_BYTES = 20 * 1024 * 1024;
  *
  * A worker runs one job at a time (`../daemon/daemon.ts`), so one such browser
  * is there at once, and beside it only a small one while a new worker proves
- * itself, the daemon, its waiting children and the malware scanner. It is
- * what a PDF's reader may hold too (`ISOLATED_RSS_MB`), and the two never run
- * together. A second worker on the same host would need the room again.
+ * itself, the daemon, its waiting children and the malware scanner. A PDF's
+ * reader (`ISOLATED_RSS_MB`) never runs together with it. A second worker on
+ * the same host would need the room again.
+ *
+ * 5 GiB, so that no ordinary page is refused for memory: measured in the
+ * worker image on 2026-12-28, reports, books, photos and plain text all
+ * finished or met the time limit below 4.4 GiB.
  */
-export const HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES = 4096 * 1024 * 1024;
+export const HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES = 5120 * 1024 * 1024;
 
 export interface NativeHtmlRenderConfig {
   enabled: boolean;

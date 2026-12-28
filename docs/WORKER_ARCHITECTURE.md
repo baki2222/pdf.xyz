@@ -407,7 +407,7 @@ job, ended with SIGKILL on every path out of it, whatever the page did.
 | Time           | 120 s   | `PDFXYZ_HTML_RENDER_TIMEOUT_MS`       |
 | Output         | 100 MB  | `PDFXYZ_HTML_RENDER_MAX_OUTPUT_BYTES` |
 | Input          | 20 MB   | `PDFXYZ_HTML_RENDER_MAX_INPUT_BYTES`  |
-| Memory (Linux) | 4 GB    | `PDFXYZ_HTML_RENDER_MAX_MEMORY_BYTES` |
+| Memory (Linux) | 5 GB    | `PDFXYZ_HTML_RENDER_MAX_MEMORY_BYTES` |
 
 - **Memory** (2026-12-28, `memory-watch.ts`) is what the browser and every process
   under it hold together, read from `/proc` ten times a second. Where it cannot be read
@@ -418,7 +418,9 @@ job, ended with SIGKILL on every path out of it, whatever the page did.
   delivered without its PDF, as after the time limit, with its tokens counted.
 - **The number.** A worker runs one job at a time, so one such browser is there at once.
   The rest of the host is for the daemon, its spares, the malware scanner and the small
-  browser of a start-up proof. A second worker on the same host needs the 4 GB again.
+  browser of a start-up proof. A second worker on the same host needs the 5 GB again.
+  Ordinary pages meet the time limit first: none of those measured in the worker image
+  held 4.4 GB.
 - `src/lib/workers/chromium-memory.guard.test.ts` finds every module that starts a
   browser and every one that prints with one, and fails when a new one has no limit or
   no answer for a page past it.
