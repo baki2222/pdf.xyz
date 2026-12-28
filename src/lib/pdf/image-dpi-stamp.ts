@@ -94,8 +94,15 @@ function stampPng(bytes: Uint8Array, dpi: number): Uint8Array {
   return splice(bytes, AFTER_IHDR, AFTER_IHDR, chunk);
 }
 
-/** A copy of `bytes` (a JPEG or a PNG) that says it is `dpi` dots per inch. */
-export function stampImageDpi(bytes: Uint8Array, dpi: number): Uint8Array {
+/**
+ * A copy of `bytes` (a JPEG or a PNG) that says it is `dpi` dots per inch;
+ * null, a page that could not be encoded, stays null.
+ */
+export function stampImageDpi<T extends Uint8Array | null>(
+  bytes: T,
+  dpi: number,
+): T | Uint8Array {
+  if (!bytes) return bytes;
   if (bytes[0] === 0xff && bytes[1] === 0xd8) return stampJpeg(bytes, dpi);
   if (bytes[0] === 0x89 && bytes[1] === 0x50) return stampPng(bytes, dpi);
   return bytes;

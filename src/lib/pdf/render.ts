@@ -562,10 +562,6 @@ export async function rasterizePdf(
     bytes: data,
   });
   const encode = rasterCapture(format, { quality, grayscale });
-  // Fetched beside the pages, not before them. Its failure is seen where it
-  // is awaited; the empty catch only keeps it from being reported twice.
-  const stamp = import("./image-dpi-stamp");
-  stamp.catch(() => {});
   const pages = await capturePdfPages(bytes, {
     ...rest,
     // A grayscale JPEG is encoded from the luminance plane by
@@ -575,10 +571,8 @@ export async function rasterizePdf(
     transparent: rest.transparent === true && format === "png",
     // Stamped here because only here is the DPI the page really got known
     // (after the pixel ceiling); no encoder writes one (image-dpi-stamp.ts).
-    capture: async (canvas, { dpi }): Promise<Uint8Array | null> => {
-      const image = await encode(canvas);
-      return image && (await stamp).stampImageDpi(image, dpi);
-    },
+    capture: async (canvas, { dpi }): Promise<Uint8Array | null> =>
+      (await import("./gray-output")).stampImageDpi(await encode(canvas), dpi),
     onPage: onPage && ((page) => onPage(toRasterPage(page))),
   });
   return pages.map(toRasterPage);
@@ -802,17 +796,18 @@ export async function capturePdfPages<T>(
         }
 
         if (grayscale) grayscaleCanvas(canvas);
-        const info: RasterCanvasInfo = {
+        const info = {
           index: i,
           width,
           height,
           pageWidth: base.width,
           pageHeight: base.height,
+          dpi: fit.dpi,
         };
         // Let the caller paint over the pixels (e.g. redaction boxes) before the
         // image is encoded — this is what makes the covered content unrecoverable.
         onCanvas?.(canvas, info);
-        const captured = await capture(canvas, { ...info, dpi: fit.dpi });
+        const captured = await capture(canvas, info);
         // Release the backing bitmap now that the page is captured.
         canvas.width = 0;
         canvas.height = 0;
@@ -825,7 +820,6 @@ export async function capturePdfPages<T>(
         const rendered: CapturedPage<T> = {
           ...info,
           data: captured,
-          dpi: fit.dpi,
           dpiCapped: fit.dpiCapped,
           undecodedImages,
         };
