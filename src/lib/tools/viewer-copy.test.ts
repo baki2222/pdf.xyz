@@ -115,6 +115,15 @@ const BANS: {
     ],
     spares: ["Its matches are highlighted, up to the first 500."],
   },
+  {
+    // True until 2026-12-28; a search begins at the page being read now.
+    claim: "the matches kept are the document's first",
+    pattern: /\bup to the first [\d,]+\b/i,
+    catches: ["Its matches are highlighted, up to the first 500."],
+    spares: [
+      "Its matches are highlighted, up to 500 of them, beginning with the first one from the page you are reading.",
+    ],
+  },
 ];
 
 describe("PDF Viewer copy states the numbers it enforces", () => {

@@ -66,7 +66,7 @@ const content: ToolContent = {
     },
     {
       title: "Find a word in a long document",
-      body: `Press ${L.search}, type the word, and its matches are highlighted, up to the first ${VIEWER_MAX_MATCHES.toLocaleString("en-US")}; ${L.nextMatch} and ${L.previousMatch} step through them.`,
+      body: `Press ${L.search}, type the word, and its matches are highlighted, up to ${VIEWER_MAX_MATCHES.toLocaleString("en-US")} of them, beginning with the first one from the page you are reading; ${L.nextMatch} and ${L.previousMatch} step through them.`,
     },
     {
       title: "Check a file before you send or edit it",
@@ -89,7 +89,7 @@ const content: ToolContent = {
     },
     {
       title: "Zoom, turn and search",
-      body: `${L.zoomIn} and ${L.zoomOut} step from ${VIEWER_ZOOM_RANGE}; the zoom menu also has ${L.fitWidth} and ${L.fitPage}, and the page you are reading stays in view as the zoom changes. ${L.rotate} turns the pages on screen. ${L.search} finds text and highlights the matches.`,
+      body: `${L.zoomIn} and ${L.zoomOut} step from ${VIEWER_ZOOM_RANGE}; the zoom menu also has ${L.fitWidth} and ${L.fitPage}, and the page you are reading stays in view as the zoom changes. ${L.rotate} turns the pages on screen. ${L.search} finds text from the page you are reading on, then in the pages before it, and highlights the matches.`,
     },
     {
       title: "Print, download or carry on",

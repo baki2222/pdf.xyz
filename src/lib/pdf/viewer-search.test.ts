@@ -98,7 +98,9 @@ describe("the search status says what it found and what it could not search", ()
   };
   it("progress, then a count", () => {
     expect(searchStatus({ ...base, searched: 3 })).toBe(
-      "Searching… page 3 of 10.",
+      // Was "page 3 of 10" until 2026-12-28; a search begins at the page
+      // being read now, so this is a count and not a page number.
+      "Searching… 3 of 10 pages.",
     );
     expect(searchStatus(base)).toBe("No matches.");
     expect(searchStatus({ ...base, matches: 1, pagesWithMatches: 1 })).toBe(
@@ -124,7 +126,10 @@ describe("the search status says what it found and what it could not search", ()
       pagesWithoutText: 2,
       pagesCapped: 1,
     });
-    expect(s).toContain(`first ${VIEWER_MAX_MATCHES} matches`);
+    // Was "the first 500 matches" while every search began at page 1.
+    expect(s).toContain(
+      `stopped at ${VIEWER_MAX_MATCHES} matches, counted from the page you were reading`,
+    );
     expect(s).toContain("2 pages have no selectable text");
     expect(s).toContain("1 page has more text than this view reads");
     // Not "searching" once it stopped at the cap.
