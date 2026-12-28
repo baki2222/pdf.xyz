@@ -6410,7 +6410,7 @@ export const guides: Guide[] = [
         heading: "Fonts, columns and other scripts",
         body: [
           `Western European text is set in Courier, one of the fonts PDF readers supply themselves, so nothing is fetched or embedded. ${monospaceClaimSentence()} Where Courier cannot draw a character but that face can, as with Polish or Russian letters, the monospace face is fetched from pdf.xyz's own site and embedded, so columns lined up with spaces stay lined up as long as each line fits the page width.`,
-          `Any other character, in the text or in a shown heading, moves the whole body to a proportional Noto face, and space-aligned columns then stop lining up. The scripts the bundled faces draw are ${DRAWN_SCRIPTS}. ${RTL_REFUSED} text and emoji stop the conversion with an explanation, and so does a mix of scripts that need different fonts, such as Chinese and Bengali in one file. Nothing is swapped for a placeholder.`,
+          `Any other character, in the text or in a shown heading, moves the whole body to a proportional Noto face, and space-aligned columns then stop lining up. The scripts the bundled faces draw are ${DRAWN_SCRIPTS}. Where a file mixes scripts that need different fonts, such as Chinese and Bengali, each part is set in a face that has it. An emoji, or a letter in a script with no font here, such as ${RTL_REFUSED}, prints as an empty box, and the result names those characters and counts them.`,
         ],
       },
       {
@@ -6439,7 +6439,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Which languages come out correctly?",
-        answer: `Western European text, and text in ${DRAWN_SCRIPTS}, gets a font that can draw it. ${RTL_REFUSED} text and emoji are refused with an explanation, and so is any script without a bundled font; the message shows the characters it could not draw.`,
+        answer: `Western European text, and text in ${DRAWN_SCRIPTS}, gets a font that can draw it. ${RTL_REFUSED} letters and emoji print as empty boxes, and so does any script without a bundled font; the result names the characters it could not draw and how many there are.`,
       },
       {
         question: "Why do the accented letters in my file look wrong?",
@@ -6448,7 +6448,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-06",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-prepare-a-pdf-for-others-to-sign",

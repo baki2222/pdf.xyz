@@ -32,7 +32,7 @@ import {
   HandoffProblem,
 } from "./handoff-notice";
 import { useToolHandoff } from "./use-tool-handoff";
-import { TextSourceNotes } from "./text-source-notes";
+import { ResultNotes, TextSourceNotes } from "./text-source-notes";
 import { decodeTextFile, describeDecoding } from "@/lib/text/decode-text-file";
 
 /** One owner for the in-browser source cap: the check and the copy both derive. */
@@ -111,6 +111,12 @@ export function MarkdownToPdfRunner() {
   );
 }
 
+interface Made {
+  bytes: Uint8Array;
+  /** What it does not show as typed, in a sentence each. */
+  notes: string[];
+}
+
 function MarkdownToPdfEditor({
   boxId,
   source,
@@ -126,39 +132,43 @@ function MarkdownToPdfEditor({
   loadError: string | null;
   onClearError: () => void;
 }) {
-  const { busy, error, result, run, reset } = useAsyncRun<Uint8Array>();
+  const { busy, error, result, run, reset } = useAsyncRun<Made>();
   const characterCount = source.text.length;
   const byteCount = new TextEncoder().encode(source.text).byteLength;
   const filename = markdownPdfOutputName(source.name);
 
   const onRun = () =>
-    run(() =>
-      markdownToPdf(source.text, {
+    run(async () => {
+      const notes: string[] = [];
+      const bytes = await markdownToPdf(source.text, {
         title: source.name.replace(/\.[^/.]+$/, ""),
-      }),
-    );
+        onNote: (note) => notes.push(note),
+      });
+      return { bytes, notes };
+    });
 
   if (result) {
     return (
       <ResultPanel
         title="PDF created"
-        summary={`${formatBytes(result.byteLength)} · ${characterCount.toLocaleString()} Markdown characters converted locally`}
+        summary={`${formatBytes(result.bytes.byteLength)} · ${characterCount.toLocaleString()} Markdown characters converted locally`}
         onReset={() => {
           reset();
           onSource({ name: "document.md", text: "" });
           onClearError();
         }}
-        output={outputFile(result, filename)}
+        output={outputFile(result.bytes, filename)}
         onAdjust={reset}
       >
         <button
           type="button"
-          onClick={() => downloadBytes(result, filename)}
+          onClick={() => downloadBytes(result.bytes, filename)}
           className={buttonVariants({ variant: "primary", size: "lg" })}
         >
           <Download className="size-4" aria-hidden />
           Download PDF
         </button>
+        <ResultNotes notes={result.notes} />
       </ResultPanel>
     );
   }

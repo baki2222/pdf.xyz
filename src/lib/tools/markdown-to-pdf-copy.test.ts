@@ -38,6 +38,7 @@ import {
   type PDFFont,
 } from "pdf-lib";
 import { getToolBySlug } from "@/lib/tools";
+import { missingPageMarker } from "@/lib/workers/translate/chunking";
 import { toolFacts } from "./tool-facts";
 import {
   pageDescription,
@@ -237,6 +238,14 @@ describe("markdown-to-pdf: the page describes what the renderer draws", () => {
     // backlog #24, vouched for by RETIRED below, whose ban only asked about
     // links.
     "Bold, italic and code are styled, links print with their URL and open when clicked, and images print as their alt text and URL.",
+    // Until 2026-12-28 a character no font here has, or two scripts that need
+    // two fonts, stopped the conversion.
+    "READMEs often carry emoji, and one colour emoji stops the conversion, so strip those first.",
+    "An empty box, text over the limit, characters no bundled font can draw, or two scripts no single bundled font draws together stop it with a message saying which.",
+    "Colour emoji such as ✅, ⭐ or 😀 are pictures, not letters, and no emoji font is bundled, so a document containing one is refused rather than converted with gaps.",
+    "The same refusal applies to a script pdf.xyz has no font for, right-to-left scripts it would otherwise draw backwards, and text mixing two scripts no single bundled font covers, such as Chinese with Bengali.",
+    "A translation into Arabic or Thai is refused here, because this tool cannot draw those scripts.",
+    "It also refuses a translation.md carrying any page notice, because the ⚠️ in each notice counts as emoji there; delete that sign first.",
   ];
   const BANNED: RegExp[] = [
     // Wrapping said to happen only at spaces, or long text said to overflow.
@@ -273,6 +282,8 @@ describe("markdown-to-pdf: the page describes what the renderer draws", () => {
     /\btable cells? keeps? (?:their|its) one face\b/i,
     // Bold and italic said to be styled with no Western European scope.
     /^(?!.*\bWestern European\b).*\bbold, italic\b[^.;]*\bstyled\b/i,
+    // A character or a script said to stop the conversion.
+    /\bstops? (?:it|the conversion)\b|\brefus(?:al|es|ed)\b/i,
   ];
 
   /**
@@ -437,6 +448,24 @@ describe("markdown-to-pdf: the page describes what the renderer draws", () => {
         expect(page).toContain(claim);
       }
     });
+
+    it("an emoji, two scripts, Thai and a translation's page notice all convert, and the page says what they leave", async () => {
+      const restore = useNodeFontSource();
+      try {
+        const notice = missingPageMarker({ pageNumber: 1, characters: 9 });
+        for (const text of ["Hi 😀", "机密 বাংলা", "ไทย", notice])
+          expect((await markdownToPdf(text)).length, text).toBeGreaterThan(500);
+        // The notice's sign is one a face here has, so nothing is lost.
+        const notes: string[] = [];
+        await markdownToPdf(notice, { onNote: (s) => notes.push(s) });
+        expect(notes).toEqual([]);
+      } finally {
+        restore();
+      }
+      expect(answer(/empty boxes/)).toMatch(
+        /an empty box stands in place of each one, and a note on the result names them/,
+      );
+    }, 60_000);
 
     it("each heading level has its own size, and the quote bar runs every line", async () => {
       const levels = [1, 2, 3, 4, 5, 6];

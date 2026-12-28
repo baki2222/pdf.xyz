@@ -59,6 +59,11 @@ import { formatBytes } from "@/lib/utils";
  *    Bengali and Chinese, which Geist Mono cannot draw, leave one Noto face.
  * markdown-to-pdf-copy.test.ts now holds what the page serves to these.
  *
+ * SUPERSEDED 2026-12-28, history kept: emoji, Arabic and Chinese beside
+ * Bengali no longer stop the conversion. What no face draws leaves an empty
+ * box the result names, and two scripts are drawn in two faces
+ * (`run-faces.test.ts`).
+ *
  * Re-checked by an adversarial pass (2026-09-27, same harness):
  *  - "→" and "✓" route to Noto Sans JP, "ż" and Cyrillic to Noto Sans; each
  *    file still carries exactly one font;
@@ -120,7 +125,7 @@ const MONO_DRAWS = (() => {
 })();
 
 /**
- * Translate PDF target languages whose script this tool refuses outright —
+ * Translate PDF target languages whose script this tool cannot draw —
  * the join of the translator's language list and the refusal table, so a new
  * font pack or a new target language moves this sentence by itself.
  */
@@ -129,7 +134,7 @@ const REFUSED_TRANSLATIONS = TRANSLATE_LANGUAGES.map(
 ).filter((name) => UNSUPPORTED_SCRIPTS.some((entry) => entry.name === name));
 const REFUSED_TRANSLATIONS_SENTENCE =
   REFUSED_TRANSLATIONS.length > 0
-    ? ` A translation into ${listOf(REFUSED_TRANSLATIONS, "or")} is refused here, because this tool cannot draw ${REFUSED_TRANSLATIONS.length > 1 ? "those scripts" : "that script"}.`
+    ? ` A translation into ${listOf(REFUSED_TRANSLATIONS, "or")} comes out as empty boxes here, because this tool cannot draw ${REFUSED_TRANSLATIONS.length > 1 ? "those scripts" : "that script"}.`
     : "";
 
 /** The runner's default source name when nothing was loaded from disk. */
@@ -154,11 +159,11 @@ const content: ToolContent = {
   useCases: [
     {
       title: "Hand a README to someone who does not read Markdown",
-      body: `Drop a repository's ${README_SOURCE} and download ${README_DOWNLOAD}: install steps and fenced code samples on printable pages, ready to attach to an email or ticket. A badge prints as its alt text followed by the image and link addresses, a screenshot with no alt text as its bare address, and an HTML <img> the same way, while HTML comments stay hidden. READMEs often carry emoji, and one colour emoji stops the conversion, so strip those first.`,
+      body: `Drop a repository's ${README_SOURCE} and download ${README_DOWNLOAD}: install steps and fenced code samples on printable pages, ready to attach to an email or ticket. A badge prints as its alt text followed by the image and link addresses, a screenshot with no alt text as its bare address, and an HTML <img> the same way, while HTML comments stay hidden. READMEs often carry emoji: a colour emoji prints as an empty box, and the result names each one.`,
     },
     {
       title: "Typeset an AI chat answer",
-      body: "Many chat assistants format replies in Markdown. Paste one into the editor and the pound signs, list markers, triple backticks and pipe tables become headings, bullets, code blocks and ruled tables instead of stray symbols. Delete colour emoji such as ✅ or 🚀 first, since one stops the conversion.",
+      body: "Many chat assistants format replies in Markdown. Paste one into the editor and the pound signs, list markers, triple backticks and pipe tables become headings, bullets, code blocks and ruled tables instead of stray symbols. A colour emoji such as ✅ or 🚀 prints as an empty box, so delete those first if you do not want the boxes.",
     },
     {
       title: "Print notes in Bengali or Korean",
@@ -181,11 +186,11 @@ const content: ToolContent = {
     },
     {
       title: "Click Create PDF",
-      body: "While the button reads “Creating PDF…” the pages are laid out in your browser, after fetching the fonts the text needs first when it goes beyond the Western European set. An empty box, text over the limit, characters no bundled font can draw, or two scripts no single bundled font draws together stop it with a message saying which.",
+      body: "While the button reads “Creating PDF…” the pages are laid out in your browser, after fetching the fonts the text needs first when it goes beyond the Western European set. If the box is empty or the text is over the limit, a message says so.",
     },
     {
       title: "Download PDF",
-      body: `The “PDF created” panel shows the file's size. The download is named after the loaded file, so ${README_SOURCE} saves as ${README_DOWNLOAD}; text pasted before any file was loaded saves as ${PASTED_DOWNLOAD}. Once a file has been loaded, its name stays attached even if you replace the text in the box.`,
+      body: `The “PDF created” panel shows the file's size, and names any character the PDF shows as an empty box. The download is named after the loaded file, so ${README_SOURCE} saves as ${README_DOWNLOAD}; text pasted before any file was loaded saves as ${PASTED_DOWNLOAD}. Once a file has been loaded, its name stays attached even if you replace the text in the box.`,
     },
   ],
 
@@ -199,8 +204,8 @@ const content: ToolContent = {
       a: "Mostly. The converter lays out # headings and underlined (=== or ---) headings; - * + and numbered lists, with nested items indented under their parent; > quotes; ``` and ~~~ fences and four-space indented code; ---, *** or ___ rules, drawn as a thin line; and GitHub-flavored pipe tables, drawn as a ruled grid with a shaded header row and the column alignment you set. YAML front matter at the top prints as a code block, and images print as their alt text and address instead of being embedded. Strikethrough markers are removed without drawing a line, and task-list boxes print as [ ] or [x]. Raw HTML reads as a browser shows it: a <!-- comment --> is hidden, <br> starts a new line, an <img> prints its alt text and address, a link tag its text and address, a video, audio, iframe or embed tag its address, and a checkbox [ ] or [x]; a <script>, <style> or <template> is hidden with its content, other HTML tags are left out with the text between them kept, and entities such as &amp;, &eacute; or &copy; print as the character. Reference links ([text][ref]) print like any other link, footnotes ([^1]) print as numbers with their notes after a rule at the end, and two trailing spaces or a trailing backslash break the line. A quote keeps the lists, quotes and paragraphs inside it, and a GitHub [!NOTE] callout prints its title. Underscores inside words are left alone, so snake_case_name prints as typed, and backtick code keeps every character. A numbered list counts up from its first number, as GitHub does, so items typed 1. 1. 1. print as 1, 2, 3.",
     },
     {
-      q: "Why was my Markdown refused with an emoji or script error?",
-      a: "Colour emoji such as ✅, ⭐ or 😀 are pictures, not letters, and no emoji font is bundled, so a document containing one is refused rather than converted with gaps. A few symbols that also exist as plain characters, such as ✓ and ☀, are drawn in black from a Noto face instead. The same refusal applies to a script pdf.xyz has no font for, right-to-left scripts it would otherwise draw backwards, and text mixing two scripts no single bundled font covers, such as Chinese with Bengali. The message names the characters or scripts involved; remove them and click Create PDF again.",
+      q: "Why does my PDF have empty boxes where I had emoji?",
+      a: "Colour emoji such as ✅, ⭐ or 😀 are pictures, not letters, and no emoji font is bundled. The rest of the document is drawn, an empty box stands in place of each one, and a note on the result names them and counts them. A few symbols that also exist as plain characters, such as ✓ and ☀, are drawn in black from a Noto face instead. The letters of a script pdf.xyz has no font for, such as Thai, become boxes too, and so do right-to-left scripts such as Arabic, which it would otherwise draw backwards. Two scripts that need different fonts, such as Chinese and Bengali, can stand in one document.",
     },
     {
       q: "Which alphabets can it draw?",

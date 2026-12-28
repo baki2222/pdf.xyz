@@ -28,6 +28,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getToolBySlug } from "@/lib/tools";
+import { guides } from "@/lib/guides";
 import { toolFacts } from "./tool-facts";
 import {
   pageDescription,
@@ -118,6 +119,22 @@ const BANS: { name: string; pattern: RegExp; shipped: string[] }[] = [
       "A character beyond that set, from Polish letters to Cyrillic, and even one in the file name, switches the body text to a Noto typeface fetched from pdf.xyz's own server and embedded with only the characters you used.",
       'Its label switches to "Creating PDF…" until the document is ready; when the text or file name needs a Noto face, that font file is fetched first, and it is reused for later conversions until you reload or close the tab.',
       "Apart from the page's own code, the only thing it may request from pdf.xyz is a Noto font file, when your text needs a script beyond Western European.",
+    ],
+  },
+  {
+    // True until 2026-12-28; the licence below runs it.
+    name: "a character no font has, or two scripts, stop the conversion",
+    pattern:
+      /\b(?:stops? (?:it|the conversion)|halts?|refused with (?:an explanation|the offending)|cannot mix|never swaps|swapped for a placeholder)\b/i,
+    shipped: [
+      " Emoji stop it too, because colour emoji are not embedded, so delete them before converting.",
+      "Arabic and Hebrew stop the conversion with an explanation: this tool places each line from the left margin rightward, so a right-to-left line would read in reverse.",
+      "Any other script without a bundled font is refused with the offending characters shown; the converter never swaps a character it cannot draw for a placeholder.",
+      "One document cannot mix scripts that need different fonts, and a shown heading counts as part of the document here, so put, say, Chinese and Bengali passages in separate files.",
+      "picked to match the script; the conversion halts with an explanation naming any character none of them can draw.",
+      "Arabic and Hebrew text and emoji stop the conversion with an explanation, and so does a mix of scripts that need different fonts, such as Chinese and Bengali in one file.",
+      "Nothing is swapped for a placeholder.",
+      "Arabic and Hebrew text and emoji are refused with an explanation, and so is any script without a bundled font; the message shows the characters it could not draw.",
     ],
   },
 ];
@@ -218,6 +235,33 @@ describe("Text to PDF's page matches its decoder and its fonts", () => {
       (await PDFDocument.load(await textToPdf(text))).getPageCount();
     expect(await pages(`${ESC}[31mone${ESC}[0m${FF}two`)).toBe(2);
     expect(await pages("one two")).toBe(1);
+  });
+
+  it("licence: an emoji, Thai, Arabic and two scripts all convert, and the page says what they leave", async () => {
+    const samples = ["Hi 😀", "ไทย", "سلام", "机密 বাংলা"];
+    for (const text of samples)
+      expect((await recording(text, "t")).bytes.length, text).toBeGreaterThan(
+        500,
+      );
+    const page = served(SLUGS[0]!).join(" ");
+    expect(page).toContain(
+      "leaves an empty box in place of a character none of our fonts has",
+    );
+    expect(page).toMatch(/note on the result names those characters/);
+  }, 60_000);
+
+  it("the guide says the same", () => {
+    const guide = guides.find((g) => g.tools[0] === "text-to-pdf")!;
+    const all = sentences([
+      ...guide.sections.flatMap((s) => s.body),
+      ...guide.faq.map((q) => q.answer),
+    ]);
+    expect(all.filter((s) => /empty box/.test(s)).length).toBeGreaterThan(1);
+    for (const ban of BANS)
+      expect(
+        all.filter((s) => ban.pattern.test(s)),
+        ban.name,
+      ).toEqual([]);
   });
 
   it("licence: Polish and Russian text is set in Geist Mono, one width, and nothing Noto is fetched", async () => {

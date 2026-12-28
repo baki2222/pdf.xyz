@@ -1,11 +1,13 @@
-import type { PDFDocument, PDFFont, PDFPage, RGB as PdfLibRGB } from "pdf-lib";
+import type { PDFDocument, PDFPage, RGB as PdfLibRGB } from "pdf-lib";
 import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
 import { outputName } from "./files";
 import { PdfEngineError } from "./engine";
 import { embedDrawingFont } from "./unicode-font";
 import { TEXT_PAGE_MARGIN_PT, US_LETTER_PT } from "./page-geometry";
 import { MARKDOWN_BLOCK_KINDS } from "./markdown-blocks";
-import { wrapTextLine } from "./text-wrap";
+import { loadRunFaces } from "./load-run-faces";
+import { drawTextIn, wrapTextLine, type TextFont } from "./text-wrap";
+import { allWinAnsi } from "./winansi";
 import {
   BOLD,
   CODE,
@@ -102,14 +104,16 @@ void blockKindsAgree;
 
 export interface MarkdownToPdfOptions {
   title?: string;
+  /** Told what the PDF could not show as typed, for the result to say. */
+  onNote?: (sentence: string) => void;
 }
 
 interface PdfFonts {
-  body: PDFFont;
-  bold: PDFFont;
-  mono: PDFFont;
-  italic: PDFFont;
-  boldItalic: PDFFont;
+  body: TextFont;
+  bold: TextFont;
+  mono: TextFont;
+  italic: TextFont;
+  boldItalic: TextFont;
 }
 
 interface Cursor {
@@ -1948,7 +1952,7 @@ function listMarker(block: MarkdownBlock & { kind: "list-item" }): string {
  */
 function wrapBlockText(
   text: string,
-  font: PDFFont,
+  font: TextFont,
   maxWidth: number,
   size: number,
 ): string[] {
@@ -2017,13 +2021,13 @@ function drawLines(
     x: number;
     size: number;
     lineHeight: number;
-    font: PDFFont;
+    font: TextFont;
     color?: PdfLibRGB;
   },
 ): void {
   for (const line of lines) {
     ensureSpace(cursor, opts.lineHeight);
-    cursor.page.drawText(line || " ", {
+    drawTextIn(cursor.page, line || " ", {
       x: opts.x,
       y: cursor.y,
       size: opts.size,
@@ -2042,7 +2046,7 @@ function drawLines(
 function styledLines(
   cursor: Cursor,
   block: MarkdownBlock,
-  base: PDFFont,
+  base: TextFont,
   maxWidth: number,
   size: number,
 ) {
@@ -2341,7 +2345,7 @@ function drawBlock(cursor: Cursor, block: MarkdownBlock): void {
         // A later paragraph of the item: a little air, then its text column.
         cursor.y -= 4;
       } else {
-        cursor.page.drawText(marker, {
+        drawTextIn(cursor.page, marker, {
           x,
           y: cursor.y,
           size: BODY_SIZE,
@@ -2478,7 +2482,7 @@ function drawBlock(cursor: Cursor, block: MarkdownBlock): void {
 }
 
 /** The running header, shortened to fit the text column if it has to be. */
-function fitTitle(title: string, font: PDFFont, size: number): string {
+function fitTitle(title: string, font: TextFont, size: number): string {
   const maxWidth = PAGE_WIDTH - MARGIN * 2;
   if (font.widthOfTextAtSize(title, size) <= maxWidth) return title;
   const chars = Array.from(title);
@@ -2491,6 +2495,39 @@ function fitTitle(title: string, font: PDFFont, size: number): string {
     else hi = mid - 1;
   }
   return chars.slice(0, lo).join("").trimEnd() + ELLIPSIS;
+}
+
+const FACES = [
+  "sans",
+  "sans-bold",
+  "mono",
+  "sans-oblique",
+  "sans-bold-oblique",
+] as const;
+
+/**
+ * A font for each of {@link FACES}: the built-in ones, or, for a document
+ * with a character they lack, fonts that leave a box for what no face draws
+ * (2026-12-28; until then one emoji stopped the whole conversion).
+ */
+async function documentFonts(
+  doc: PDFDocument,
+  drawn: readonly string[],
+  onNote: MarkdownToPdfOptions["onNote"],
+): Promise<TextFont[]> {
+  if (allWinAnsi(drawn))
+    return Promise.all(FACES.map((face) => embedDrawingFont(doc, [], face)));
+  const { embedRunFonts, undrawnNote } = await loadRunFaces();
+  const undrawn = new Map<string, number>();
+  const fonts = await embedRunFonts(
+    doc,
+    // The same texts in each: the first counts them.
+    FACES.map((face, i) => ({ face, texts: drawn, count: i === 0 })),
+    undrawn,
+  );
+  const note = undrawnNote(undrawn);
+  if (note) onNote?.(note);
+  return fonts;
 }
 
 export async function markdownToPdf(
@@ -2512,14 +2549,17 @@ export async function markdownToPdf(
   // blocks is the difference between a right answer and a right answer to the
   // wrong question.
   const drawn = drawnStrings(blocks, title);
+  const [body, bold, mono, italic, boldItalic] = await documentFonts(
+    doc,
+    drawn,
+    options.onNote,
+  );
   const fonts: PdfFonts = {
-    body: await embedDrawingFont(doc, drawn, "sans"),
-    bold: await embedDrawingFont(doc, drawn, "sans-bold"),
-    mono: await embedDrawingFont(doc, drawn, "mono"),
-    italic: await embedDrawingFont(doc, drawn, "sans-oblique"),
-    // Helvetica-BoldOblique for Western European text; on the Unicode path
-    // the same Noto Regular as the other three (embedDrawingFont's memo).
-    boldItalic: await embedDrawingFont(doc, drawn, "sans-bold-oblique"),
+    body: body!,
+    bold: bold!,
+    mono: mono!,
+    italic: italic!,
+    boldItalic: boldItalic!,
   };
   doc.setTitle(title);
   doc.setCreator(PRODUCER);
@@ -2533,7 +2573,7 @@ export async function markdownToPdf(
     lib,
   };
 
-  cursor.page.drawText(fitTitle(title, fonts.bold, 9), {
+  drawTextIn(cursor.page, fitTitle(title, fonts.bold, 9), {
     x: MARGIN,
     y: PAGE_HEIGHT - 34,
     size: 9,
@@ -2552,7 +2592,7 @@ export async function markdownToPdf(
   pages.forEach((page, index) => {
     const label = `${index + 1} / ${pages.length}`;
     // Right-aligned to the margin, so "10 / 12" does not run into it.
-    page.drawText(label, {
+    drawTextIn(page, label, {
       x: PAGE_WIDTH - MARGIN - fonts.mono.widthOfTextAtSize(label, 8),
       y: 28,
       size: 8,
