@@ -691,7 +691,7 @@ describe.skipIf(!BIN)(
       const printer = createDrawingPrinter(
         {
           withBrowser: (signal, work) =>
-            real.withBrowser(signal, (cdp) => {
+            real.withBrowser(signal, (cdp, stage) => {
               const send = cdp.send.bind(cdp);
               cdp.send = ((method, params, sessionId) =>
                 send(
@@ -699,7 +699,7 @@ describe.skipIf(!BIN)(
                   method === "Page.printToPDF" ? {} : params,
                   sessionId,
                 )) as typeof cdp.send;
-              return work(cdp);
+              return work(cdp, stage);
             }),
         },
         { maxOutputBytes: 1e6 },

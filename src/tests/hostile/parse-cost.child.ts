@@ -19,6 +19,7 @@ import {
 import { CdpConnection } from "../../lib/workers/html-render/cdp";
 import { htmlDocumentContentType } from "../../lib/workers/html-render/charset";
 import { xhtmlEmptyElementsForHtml } from "../../lib/workers/html-render/native";
+import { packPrintedPdf } from "../../lib/workers/html-render/pack";
 import { cssHasPrintRules } from "../../lib/workers/html-render/print-css";
 import { sanitizeNativeDiagnostics } from "../../lib/workers/native-diagnostics";
 import { skippedSidecarPages } from "../../lib/workers/ocr-sidecar";
@@ -200,6 +201,17 @@ const ENTRIES: Readonly<Record<string, Entry>> = {
     "}",
     ";",
   ]),
+  "a PDF the browser printed": reads(
+    (t) => {
+      const body = `%PDF-1.4\n%x\n1 0 obj\n[${t}]\nendobj\n`;
+      return packPrintedPdf(
+        bytes(
+          `${body}xref\n0 2\n0000000000 65535 f \n0000000012 00000 n \ntrailer\n<</Size 2\n/Root 1 0 R>>\nstartxref\n${body.length}\n%%EOF\n`,
+        ),
+      );
+    },
+    ["<<", ">>", "[", "[]", "<a>", "(", "(\\(", "/A 1 0 R ", "/Length 1\n"],
+  ),
   "the browser's messages": {
     // One message that comes in many pieces: a piece per character.
     prepare: (t) => () => {

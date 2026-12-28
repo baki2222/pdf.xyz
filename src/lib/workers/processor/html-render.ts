@@ -1,5 +1,5 @@
 import { domainToUnicode } from "node:url";
-import type { JobError } from "@/lib/jobs";
+import type { JobError, JobResults } from "@/lib/jobs";
 import {
   MAX_DISPLAY_FILENAME_LENGTH,
   sanitizeDisplayFilename,
@@ -123,8 +123,9 @@ function jobError(run: HtmlRenderFailure): JobError {
         retryable: false,
       };
     case "over_budget":
-      // An uploaded page past the time budget or the output limit, or any
-      // page past the memory limit, does it again on every attempt
+      // An uploaded page past the time budget, or any page past the output or
+      // the memory limit or too long to print in time, does it again on every
+      // attempt
       // (`RenderTimeoutError`, `RenderOutputTooLargeError`,
       // `RenderMemoryError`): final, so one job holds the worker for
       // one attempt, not three.
@@ -148,12 +149,17 @@ function jobError(run: HtmlRenderFailure): JobError {
   }
 }
 
+/** What the visitor is told of the PDF, beside its download. */
+const results = ({ untagged }: HtmlRenderResultMeta): JobResults | undefined =>
+  untagged ? { print: { untagged } } : undefined;
+
 function toProcessorMeta(meta: HtmlRenderResultMeta): ProcessorMeta {
   return {
     engine: meta.engine,
     source: meta.source,
     outputBytes: meta.outputBytes,
     ...(meta.inputBytes !== undefined ? { inputBytes: meta.inputBytes } : {}),
+    ...(meta.unpacked ? { unpacked: true } : {}),
   };
 }
 
@@ -267,6 +273,7 @@ export function createHtmlRenderProcessor(deps: HtmlRenderDeps): Processor {
             },
           ],
           toProcessorMeta(run.meta),
+          results(run.meta),
         );
       }
       if (input.tool === WEBPAGE_TO_PDF_TOOL) {
@@ -305,6 +312,7 @@ export function createHtmlRenderProcessor(deps: HtmlRenderDeps): Processor {
             },
           ],
           toProcessorMeta(run.meta),
+          results(run.meta),
         );
       }
       return processorFail({

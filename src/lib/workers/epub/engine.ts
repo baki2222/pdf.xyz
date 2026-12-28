@@ -149,6 +149,12 @@ export function epubRefusalMessage(refusal: EpubRefusal): string {
   }
 }
 
+/**
+ * Joining the chapters leaves their tags behind (`@/lib/pdf/page-copy`), and
+ * they take half of Chromium's time and memory: it is not asked for them.
+ */
+const UNTAGGED = { generateTaggedPDF: false };
+
 /** The print arguments of a fixed-layout page: its viewport, edge to edge. */
 export function fixedLayoutPrintParams(viewport: {
   width: number;
@@ -156,6 +162,7 @@ export function fixedLayoutPrintParams(viewport: {
 }): Record<string, unknown> {
   return {
     ...PRINT_TO_PDF_OPTIONS,
+    ...UNTAGGED,
     preferCSSPageSize: false,
     landscape: false,
     paperWidth: viewport.width / CSS_PX_PER_INCH,
@@ -187,7 +194,7 @@ export function bookDocuments(
     viewport: chapter.viewport,
     printParams: chapter.viewport
       ? fixedLayoutPrintParams(chapter.viewport)
-      : reflow,
+      : { ...reflow, ...UNTAGGED },
   }));
 }
 
@@ -394,7 +401,7 @@ export async function joinChapters(
     destination(item.chapter, item.fragment),
   );
   return {
-    bytes: await out.save({ useObjectStreams: false }),
+    bytes: await out.save(),
     pages: pages.length,
     bookmarks,
   };

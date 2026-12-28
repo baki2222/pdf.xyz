@@ -803,6 +803,9 @@ export function createWorkerExecutor(deps: ExecutorDeps): WorkerExecutor {
       }
     }
 
+    if (result.ok && result.meta?.unpacked)
+      log({ event: "print_not_packed", ...base });
+
     // The renewal was refused while the processor ran: this attempt no longer
     // owns the job. Checked AFTER the spend hook above (the tokens were spent
     // whoever owns the job) and BEFORE anything is persisted, so a stolen attempt

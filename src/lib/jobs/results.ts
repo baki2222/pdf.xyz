@@ -143,6 +143,12 @@ export interface JobResults {
    * not on it. Present on every completed `svg-to-pdf` job.
    */
   drawings?: SvgToPdfResultMeta;
+  /**
+   * An HTML or Webpage to PDF job whose page was too long to print with the
+   * tags a screen reader uses. Absent when the PDF has them, and from a worker
+   * older than 2026-12-28, whose PDFs all do.
+   */
+  print?: { untagged: true };
 }
 
 /** True when a {@link JobResults} carries at least one populated block. */
@@ -231,6 +237,8 @@ export function sanitizeJobResults(
   if (isSvgToPdfResultMeta(drawings)) {
     clean.drawings = buildSvgToPdfResultMeta(drawings);
   }
+
+  if (results.print?.untagged === true) clean.print = { untagged: true };
 
   return hasJobResults(clean) ? clean : undefined;
 }

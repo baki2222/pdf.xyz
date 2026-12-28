@@ -57,6 +57,16 @@ export const HTML_RENDER_DEFAULT_MAX_INPUT_BYTES = 20 * 1024 * 1024;
  */
 export const HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES = 5120 * 1024 * 1024;
 
+/**
+ * The most Chromium's own PDF may weigh before it is packed (`./pack`), in
+ * bytes. The limit a visitor meets is `maxOutputBytes`, on the packed file;
+ * this one bounds what the worker holds: twice this for a moment, while the
+ * pieces are put together, and this and the packed file after that. Tags make
+ * the difference: the longest page printed with them
+ * (`MAX_TAGGED_ELEMENTS`) comes to about 80 MB of tables, and to 12 packed.
+ */
+export const HTML_RENDER_MAX_RAW_BYTES = 256 * 1024 * 1024;
+
 export interface NativeHtmlRenderConfig {
   enabled: boolean;
   candidates: string[];
@@ -64,6 +74,8 @@ export interface NativeHtmlRenderConfig {
   timeoutMs: number;
   maxInputBytes: number;
   maxOutputBytes: number;
+  /** Default {@link HTML_RENDER_MAX_RAW_BYTES}. */
+  maxRawBytes?: number;
   /** The most memory the browser and its processes may hold (`./memory-watch`). */
   maxMemoryBytes?: number;
   tmpDir?: string;

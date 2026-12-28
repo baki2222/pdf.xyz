@@ -39,6 +39,8 @@ import { cn } from "@/lib/utils";
 import { jobBusyLabel } from "../../worker-job";
 import { useWorkerPanel } from "../../worker-panel-shell";
 import { Spinner } from "../runner-kit";
+import { withNote } from "@/lib/batch";
+import { untaggedSentence } from "../../untagged-note";
 import { useBatchRunner, type BatchUnit } from "../use-batch-runner";
 import { useUnsavedGuard } from "../use-unsaved-guard";
 import { BatchChoice } from "./batch-choice";
@@ -142,14 +144,17 @@ export function WebpageBatch({
         report: workerOutcomeReporter(TOOL),
       },
     );
-    return async (file: File, signal: AbortSignal): Promise<Captured> => {
+    return async (file: File, signal: AbortSignal) => {
       setJobPhase(null);
-      const { artifact, output } = await one(file, signal);
-      return {
+      const { artifact, output, job } = await one(file, signal);
+      const row: Captured = {
         address: addressOf.get(file)!,
         name: artifact.filename,
         blob: new Blob([output as BlobPart], { type: artifact.contentType }),
       };
+      // What the card of a single address would say beside the download.
+      const note = untaggedSentence(job, true);
+      return note ? withNote(row, note) : row;
     };
   }, [run, finished, addressOf]);
 

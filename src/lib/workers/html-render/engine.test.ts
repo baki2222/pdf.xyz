@@ -13,6 +13,12 @@ import {
 import { DEFAULT_HTML_RENDER_OPTIONS } from "@/lib/jobs/html-render-options";
 import { DEFAULT_WEBPAGE_CAPTURE_OPTIONS } from "@/lib/jobs/webpage-capture-options";
 
+/** No signal here; the two ways to be told what became of the PDF. */
+const RUN = {
+  onUntagged: expect.any(Function),
+  onUnpacked: expect.any(Function),
+};
+
 const PDF = new TextEncoder().encode(
   "%PDF-1.7\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n",
 );
@@ -57,7 +63,7 @@ describe("html-render engine", () => {
     expect(chromium.renderHtml).toHaveBeenCalledWith(
       HTML,
       DEFAULT_HTML_RENDER_OPTIONS,
-      {},
+      RUN,
     );
   });
 
@@ -70,12 +76,12 @@ describe("html-render engine", () => {
       onePage: true,
     };
     await runHtmlToPdf(HTML, { chromium }, layout);
-    expect(chromium.renderHtml).toHaveBeenCalledWith(HTML, layout, {});
+    expect(chromium.renderHtml).toHaveBeenCalledWith(HTML, layout, RUN);
     await runWebpageToPdf("https://example.com/report", { chromium }, layout);
     expect(chromium.renderUrl).toHaveBeenCalledWith(
       "https://example.com/report",
       layout,
-      {},
+      RUN,
       DEFAULT_WEBPAGE_CAPTURE_OPTIONS,
     );
   });
@@ -92,7 +98,7 @@ describe("html-render engine", () => {
     expect(chromium.renderUrl).toHaveBeenCalledWith(
       "https://example.com/report",
       DEFAULT_HTML_RENDER_OPTIONS,
-      {},
+      RUN,
       DEFAULT_WEBPAGE_CAPTURE_OPTIONS,
     );
   });

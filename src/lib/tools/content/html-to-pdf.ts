@@ -83,6 +83,11 @@ import { PASTED_HTML_FILENAME } from "@/lib/workers/html-render/pasted-html";
  *    final since hostile review round 3 (2026-11-14: `RenderTimeoutError`,
  *    `renderTimeoutMessage`), as the same bytes time out on every attempt, and
  *    so is one past the memory limit since 2026-12-28 (`renderMemoryMessage`);
+ *  - "about half as much" of text and tables: a report of 10 MB, 417,000 elements,
+ *    took 64 to 77 s of the 120 and 4.4 GB of the 5 in the worker image on
+ *    2026-12-28, and one of 12 MB was past the memory limit; printed without
+ *    tags as every page past `MAX_TAGGED_ELEMENTS` is (./native.ts; that
+ *    number is about 6 MB of such a report);
  *  - what the VISITOR sees of a slow render: runSecurityJob polls for
  *    DEFAULT_MAX_POLL_ATTEMPTS x DEFAULT_POLL_INTERVAL_MS (~2 min, neither
  *    exported) and then returns {stillRunning, jobId}. This bullet said the
@@ -243,7 +248,7 @@ const content: ToolContent = {
     },
     {
       q: "What happens if the file is too big or will not render?",
-      a: `${SIZE_SENTENCE} Images embedded as data: URIs count toward it, and base64 makes each one about a third larger than the image file itself. If Chromium crashes or produces no usable PDF, our server tries again, and when every attempt fails the note reports that Chromium could not render the file. A page still loading or running script at our server's time limit, needing more memory than our server gives one page, or whose PDF comes out larger than our server returns, is not retried, since it would do the same again: the note says so and nothing is converted. If the page stops waiting while the render is still going, a note says our server is still on the job and offers Keep waiting, which picks up the same job rather than uploading the file again or starting a new one, or Cancel the job; a finished PDF stays available for ${LINK_MINUTES} minutes.`,
+      a: `${SIZE_SENTENCE} Images embedded as data: URIs count toward it, and base64 makes each one about a third larger than the image file itself. Text and tables take our server more time and memory to print than pictures: about half that size, thousands of pages, is the most it can print. The longest of these come without the tags a screen reader uses, and a note beside the download says so. If Chromium crashes or produces no usable PDF, our server tries again, and when every attempt fails the note reports that Chromium could not render the file. A page still loading, running script or being printed at our server's time limit, needing more memory than our server gives one page, or whose PDF comes out larger than our server returns, is not retried, since it would do the same again: the note says so and nothing is converted. If the page stops waiting while the render is still going, a note says our server is still on the job and offers Keep waiting, which picks up the same job rather than uploading the file again or starting a new one, or Cancel the job; a finished PDF stays available for ${LINK_MINUTES} minutes.`,
     },
   ],
 

@@ -129,6 +129,13 @@ export interface ExecutorLogEvent {
      */
     | "ai_spend_unrecorded"
     /**
+     * Chromium wrote a PDF the packer does not know
+     * (`../html-render/pack.ts`), so the visitor gets it several times
+     * larger. The job is right without it, so only this line tells: after a
+     * new Chromium it would be on every print.
+     */
+    | "print_not_packed"
+    /**
      * A lease renewal failed transiently (the queue was unreachable). The job
      * keeps running and renewal keeps trying: only the queue's own ownership
      * check can say the lease is gone. `errorCode` is the queue failure reason.

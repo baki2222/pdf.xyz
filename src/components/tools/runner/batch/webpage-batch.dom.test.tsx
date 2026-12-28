@@ -29,6 +29,7 @@ import { getToolBySlug } from "@/lib/tools";
 import { READY_WORKER_STATUS } from "@/tests/ready-worker-status";
 import { LOST_CONNECTION } from "../../worker-job";
 import { HtmlRenderWorkerPanel } from "../../html-render-worker-panel";
+import { untaggedSentence } from "../../untagged-note";
 
 /** What the browser was given to save. No module is mocked
  * (`src/tests/mock-isolation.test.ts`): the join is the real one. */
@@ -77,6 +78,8 @@ let sent: Record<string, unknown>[] = [];
 let deleted: string[] = [];
 /** Addresses whose job fails, until the test clears them. */
 let failing = new Set<string>();
+/** Addresses whose page was too long to print with tags. */
+let untagged = new Set<string>();
 /** Keep every job running. */
 let hang = false;
 /** Refuse this create (1-based) with the hourly limit. */
@@ -98,6 +101,7 @@ beforeEach(() => {
   sent = [];
   deleted = [];
   failing = new Set();
+  untagged = new Set();
   hang = false;
   limited = 0;
   held = null;
@@ -141,6 +145,9 @@ beforeEach(() => {
         : {}),
       ...(status === "completed"
         ? {
+            ...(untagged.has(url)
+              ? { results: { print: { untagged: true } } }
+              : {}),
             artifacts: [
               {
                 artifactId: `a${id}`,
@@ -280,6 +287,30 @@ describe("Webpage to PDF, a list of addresses", () => {
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]!.name).toBe("pdfxyz-webpages.pdf");
     expect(await bookmarks(saved[0]!.blob)).toEqual(THREE_URLS);
+  });
+
+  it("a page printed without tags says so: on its own card, and in its row", async () => {
+    const said = () =>
+      screen.queryAllByText(/without the tags a screen reader/);
+    untagged.add("https://a.example/1");
+    await open();
+    const field = screen.getByRole("textbox", { name: /address/i });
+    fireEvent.change(field, { target: { value: "https://a.example/1" } });
+    fireEvent.click(await button("Render PDF"));
+    await screen.findByText("Your PDF is ready.", { selector: "p" });
+    expect(said().map((p) => p.textContent)).toEqual([
+      "This page is very long, so its PDF was made without the tags a screen reader uses to find headings and tables, and without bookmarks.",
+    ]);
+    cleanup();
+
+    await openList(THREE);
+    fireEvent.click(await button("Render 3 pages"));
+    await screen.findByRole("heading", { name: /List complete/ });
+    expect(said()).toHaveLength(1);
+    expect(said()[0]!.closest("li")).toHaveTextContent("https://a.example/1");
+    // An uploaded page's PDF never had bookmarks to lose.
+    const job = { results: { print: { untagged: true } } } as never;
+    expect(untaggedSentence(job, false)).toMatch(/headings and tables\.$/);
   });
 
   it("a refused address is named before Run, never sent, and named again after", async () => {
