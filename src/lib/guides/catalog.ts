@@ -3789,7 +3789,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-12-23",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-extract-images-from-a-pdf",

@@ -4,6 +4,8 @@
  * (`@/lib/workers/html-render/pack`).
  */
 import { PDFDocument, PDFRawStream } from "pdf-lib";
+import { awaitPdfjsDocument } from "@/lib/pdf/pdfjs";
+import { PDFJS_DOCUMENT_DEFAULTS } from "@/lib/pdf/wasm-assets";
 import { renderPdfPages } from "./pdf-render";
 
 export interface PrintedParts {
@@ -80,8 +82,12 @@ export async function pdfObjects(bytes: Uint8Array) {
  */
 export async function pdfAsRead(bytes: Uint8Array, drawn = 2) {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const task = pdfjs.getDocument({ data: new Uint8Array(bytes), verbosity: 0 });
-  const doc = await task.promise;
+  const task = pdfjs.getDocument({
+    ...PDFJS_DOCUMENT_DEFAULTS,
+    data: new Uint8Array(bytes),
+    verbosity: 0,
+  });
+  const doc = await awaitPdfjsDocument(task);
   const pages = [];
   for (let i = 1; i <= doc.numPages; i += 1) {
     const page = await doc.getPage(i);
