@@ -1,6 +1,13 @@
 import type { PDFDocument, PDFPage, PDFRef } from "pdf-lib";
 import type { PdfLibModule } from "./pdf-lib";
-import { drawRuns, fitRuns, nameNote, nameRuns, runsWidth } from "./name-runs";
+import {
+  drawnWidth,
+  drawRuns,
+  fitRuns,
+  nameNote,
+  nameRuns,
+  runsWidth,
+} from "./name-runs";
 import { embedDrawingFont } from "./unicode-font";
 
 /**
@@ -89,7 +96,7 @@ export async function addContentsPages(
       if (target < 0)
         throw new Error("a contents entry's page is not in the file");
       const label = String(target + 1);
-      const labelWidth = numbers.widthOfTextAtSize(label, ENTRY_SIZE);
+      const labelWidth = drawnWidth(numbers, label, ENTRY_SIZE);
       const name = await fitRuns(
         out,
         await nameRuns(out, entry.title),
@@ -108,12 +115,14 @@ export async function addContentsPages(
       // Dot leaders between the name and its page number.
       const dotsFrom = MARGIN + nameWidth + 6;
       const dotsTo = MARGIN + inner - labelWidth - 6;
-      const unit = numbers.widthOfTextAtSize(". ", ENTRY_SIZE);
-      const n = Math.max(0, Math.floor((dotsTo - dotsFrom) / unit));
+      const space = drawnWidth(numbers, " ", ENTRY_SIZE);
+      const unit = drawnWidth(numbers, ".", ENTRY_SIZE) + space;
+      // The last dot has no space after it.
+      const n = Math.max(0, Math.floor((dotsTo - dotsFrom + space) / unit));
       if (n > 0) {
         const dots = ". ".repeat(n).trimEnd();
         page.drawText(dots, {
-          x: dotsTo - numbers.widthOfTextAtSize(dots, ENTRY_SIZE),
+          x: dotsTo - (n * unit - space),
           y,
           size: ENTRY_SIZE,
           font: numbers,

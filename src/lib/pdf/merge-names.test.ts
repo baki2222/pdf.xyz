@@ -7,9 +7,10 @@ import { resetFontCache, setFontByteSource } from "./unicode-font";
 
 /**
  * The file names Merge PDF draws, on the contents page and at the foot of the
- * pages (2026-12-28, finding organize-2). One name no font of
+ * pages (2026-12-28, findings organize-2 and organize-3). One name no font of
  * ours draws turned EVERY name in another script into question marks, and
- * nothing said so. Read back from the saved file through pdf.js.
+ * nothing said so; and the dots on every contents page ran through the page
+ * number and past the margin. Read back from the saved file through pdf.js.
  */
 
 const legacy: PdfTextReader = async () =>
@@ -145,4 +146,70 @@ it("a name longer than its line is cut with an ellipsis, in two scripts too", as
   expect(lines[1]).toContain(CHINESE);
   // Cut for room, not for want of a font.
   expect(note).toBeNull();
+});
+
+describe("the dots of the contents page (organize-3)", () => {
+  interface Piece {
+    text: string;
+    x: number;
+    end: number;
+  }
+  /** Each piece drawn on page 1, in order: where it starts, and where it ends by the widths a reader takes. */
+  async function pieces(bytes: Uint8Array): Promise<Piece[]> {
+    const lib = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const task = lib.getDocument({ data: bytes.slice(), verbosity: 0 });
+    try {
+      const page = await (await task.promise).getPage(1);
+      const { fnArray, argsArray } = await page.getOperatorList();
+      const found: Piece[] = [];
+      let x = 0;
+      let size = 0;
+      fnArray.forEach((fn, k) => {
+        const args = argsArray[k] as unknown[];
+        if (fn === lib.OPS.setFont) size = args[1] as number;
+        else if (fn === lib.OPS.setTextMatrix)
+          x = Array.from((args.length === 1 ? args[0] : args) as number[])[4]!;
+        else if (fn === lib.OPS.showText) {
+          const glyphs = (
+            args[0] as (number | { unicode: string; width: number })[]
+          ).filter((g) => typeof g === "object");
+          const wide = glyphs.reduce((sum, g) => sum + g.width, 0);
+          found.push({
+            text: glyphs.map((g) => g.unicode).join(""),
+            x,
+            end: x + (wide / 1000) * size,
+          });
+        }
+      });
+      return found;
+    } finally {
+      await task.destroy();
+    }
+  }
+
+  it.each([
+    ["Latin names", ["a", "AVAVAV Tariff 11.1", "quarterly statement"]],
+    [
+      "names in other scripts",
+      [BENGALI, `${CHINESE} ${BENGALI} AVAV`, `${"long name ".repeat(12)}`],
+    ],
+  ])(
+    "%s: the dots start after the name and end before the number",
+    async (_, names) => {
+      const all = await pieces((await merge(names)).bytes);
+      expect(all[0]!.text).toBe("Contents");
+      const at = all.flatMap((p, k) => (/^[. ]{3,}$/.test(p.text) ? [k] : []));
+      // The long name leaves room for few dots, and still for some.
+      expect(at).toHaveLength(names.length);
+      for (const [i, k] of at.entries()) {
+        const [name, dots, number] = [all[k - 1]!, all[k]!, all[k + 1]!];
+        expect(number.text).toBe(String(i + 2));
+        expect(number.end).toBeCloseTo(595 - 56, 1);
+        expect(dots.x - name.end).toBeGreaterThan(5.9);
+        expect(dots.x - name.end).toBeLessThan(14);
+        expect(number.x - dots.end).toBeGreaterThan(5.9);
+        expect(number.x - dots.end).toBeLessThan(8);
+      }
+    },
+  );
 });

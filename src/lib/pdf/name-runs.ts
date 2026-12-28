@@ -141,9 +141,22 @@ export function nameRuns(
   });
 }
 
+/**
+ * How wide `text` is as `drawText` writes it. A built-in font's own measure
+ * takes the kerning between letters into account, and the line is written
+ * without it: 75 dots with their spaces measured 407 points and took 456
+ * (organize-3, 2026-12-28). So its letters are measured one by one.
+ */
+export function drawnWidth(font: PDFFont, text: string, size: number): number {
+  if (!allWinAnsi([text])) return font.widthOfTextAtSize(text, size);
+  let sum = 0;
+  for (const c of text) sum += font.widthOfTextAtSize(c, size);
+  return sum;
+}
+
 /** How wide the runs are, drawn one after the other. */
 export const runsWidth = (runs: readonly NameRun[], size: number) =>
-  runs.reduce((sum, r) => sum + r.font.widthOfTextAtSize(r.text, size), 0);
+  runs.reduce((sum, r) => sum + drawnWidth(r.font, r.text, size), 0);
 
 /** The runs if they fit `width`; else their longest opening, with "…". */
 export async function fitRuns(
