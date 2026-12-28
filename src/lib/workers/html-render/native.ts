@@ -507,8 +507,8 @@ export async function noScripts(
  * the time limit is 120 s. So past this number a page prints without them, and
  * its visitor is told, where it would otherwise not print at all.
  *
- * It is where the 100 MB limit stood on Chromium's own bytes, so no page that
- * printed with its tags before lost them.
+ * It is where such a report met the 100 MB limit on Chromium's own bytes, so
+ * one that printed with its tags before still does.
  */
 export const MAX_TAGGED_ELEMENTS = 330_000;
 
