@@ -13,6 +13,16 @@ export const TEXT_MARKUP_TOOLS: ReadonlyMap<Tool, TextMarkup> = new Map<
 ]);
 
 /**
+ * What a finger that slides up or down a page does with `tool`. A mark goes
+ * along the line, so there it scrolls the page, as it does with Select: the
+ * tool stays on, and on a phone the page fills the screen (2026-12-28). With
+ * any other tool it draws.
+ */
+export function touchOf(tool: Tool): string {
+  return TEXT_MARKUP_TOOLS.has(tool) ? "touch-pan-y" : "touch-none";
+}
+
+/**
  * What follows when `tool` has put `id` on a page. A shape is picked up, and
  * the tool hands back to Select. A mark is one of many: the tool stays on for
  * the next, until another tool, Select or Escape, as the pens do.

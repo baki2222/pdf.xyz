@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import {
   viewerRectToContent,
@@ -142,6 +142,68 @@ export function usePushedLines(
 const turned = ({ angle, baseX, baseY }: TextEditObject) =>
   Math.abs(angle) > 0.01 ? `rotate(${angle} ${baseX} ${baseY})` : undefined;
 
+/** The colour that most of these pixels have, as CSS. */
+export function commonColour(rgba: ArrayLike<number>): string {
+  const counts = new Map<string, number>();
+  for (let i = 0; i + 3 < rgba.length; i += 4) {
+    const key = `rgb(${rgba[i]}, ${rgba[i + 1]}, ${rgba[i + 2]})`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  let best = "#ffffff";
+  let most = 0;
+  for (const [key, n] of counts) if (n > most) [best, most] = [key, n];
+  return best;
+}
+
+/**
+ * The colour the page has under a box of words, from its picture. White words
+ * in a dark band of a table were white on white under a white cover, the ones
+ * that only moved among them.
+ */
+function groundUnder(rect: SVGRectElement): string | null {
+  const page = rect.closest("[data-editor-page]");
+  const canvas = page?.querySelector<HTMLCanvasElement>(
+    "[data-page-raster] canvas",
+  );
+  const m = canvas && rect.getCTM();
+  const wide = m && rect.ownerSVGElement?.width.baseVal.value;
+  if (!wide) return null;
+  const box = rect.getBBox();
+  const corners = [
+    [box.x, box.y],
+    [box.x + box.width, box.y],
+    [box.x, box.y + box.height],
+    [box.x + box.width, box.y + box.height],
+  ].map(([x, y]) => [
+    ((m.a * x! + m.c * y! + m.e) * canvas.width) / wide,
+    ((m.b * x! + m.d * y! + m.f) * canvas.width) / wide,
+  ]);
+  const xs = corners.map((c) => c[0]!);
+  const ys = corners.map((c) => c[1]!);
+  const x0 = Math.max(0, Math.floor(Math.min(...xs)));
+  const y0 = Math.max(0, Math.floor(Math.min(...ys)));
+  const w = Math.min(canvas.width, Math.ceil(Math.max(...xs))) - x0;
+  const h = Math.min(canvas.height, Math.ceil(Math.max(...ys))) - y0;
+  if (w < 1 || h < 1) return null;
+  const data = canvas.getContext("2d")?.getImageData(x0, y0, w, h).data;
+  return data ? commonColour(data) : null;
+}
+
+/** Paper over words of the page's picture, in the colour that is round them. */
+function Cover(box: { x: number; y: number; width: number; height: number }) {
+  const ref = useRef<SVGRectElement>(null);
+  const [ground, setGround] = useState<string | null>(null);
+  // Read once: the picture may come a moment after the words, and after that
+  // it is only drawn larger or smaller.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- until it is found
+  useEffect(() => {
+    if (ground || !ref.current) return;
+    const found = groundUnder(ref.current);
+    if (found) setGround(found);
+  });
+  return <rect ref={ref} data-cover="" {...box} fill={ground ?? "#ffffff"} />;
+}
+
 /**
  * Under everything that is placed on a page: paper over the old words of its
  * edited lines (the picture of the page shows them until the file is made),
@@ -166,27 +228,23 @@ export function LinesUnder({
   return (
     <g pointerEvents="none">
       {own.map((e) => (
-        <rect
+        <Cover
           key={e.id}
-          data-cover=""
           x={e.x - pad(e.size)}
           y={e.y - pad(e.size)}
           width={e.width + pad(e.size) * 2}
           height={e.height + pad(e.size) * 2}
-          fill="#ffffff"
         />
       ))}
       {moved.map(({ edit, mate }) => {
         const [, up] = fromStart(edit.run, mate);
         return (
           <g key={mate.transform.join()} transform={turned(edit)}>
-            <rect
-              data-cover=""
+            <Cover
               x={edit.baseX + mate.from - pad(mate.size)}
               y={edit.baseY - up - mate.size * 0.92 - pad(mate.size)}
               width={mate.to - mate.from + pad(mate.size) * 2}
               height={mate.size * 1.14 + pad(mate.size) * 2}
-              fill="#ffffff"
             />
           </g>
         );

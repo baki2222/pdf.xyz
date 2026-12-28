@@ -5,6 +5,7 @@ import type { LineMate, TextEditObject } from "@/lib/pdf/editor/model";
 import { INITIAL_STATE, type EditorState } from "./editor-state";
 import type { TextKit } from "./measure";
 import {
+  commonColour,
   LinesUnder,
   OverNotice,
   OverWarning,
@@ -120,6 +121,17 @@ describe("the rest of an edited line, on screen", () => {
     expect(document.querySelectorAll("[data-cover]")).toHaveLength(3);
     expect(document.querySelector("[data-lines-over]")).toBeNull();
     expect(document.querySelector("[data-line-warning]")).toBeNull();
+  });
+
+  it("a cover has the colour that most of its place has: letters are fewer", () => {
+    const [ink, band] = [
+      [255, 255, 255, 255],
+      [25, 51, 128, 255],
+    ];
+    expect(commonColour([ink, band, band, ink, band].flat() as number[])).toBe(
+      "rgb(25, 51, 128)",
+    );
+    expect(commonColour([])).toBe("#ffffff");
   });
 
   it("moves while it is being typed", () => {

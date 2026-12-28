@@ -3153,7 +3153,7 @@ export const guides: Guide[] = [
         heading: "What Edit text changes in the file",
         body: [
           "Edit text works on the text the PDF really contains. When you apply, the line or paragraph you retyped is taken out of the page's content and your words are drawn where it began, so a search or a copy of the saved file finds the new words, not the old ones. Text you did not touch stays selectable.",
-          "Words that are longer than the old ones move the rest of their line along, on the page you see and in the saved file. The next column of a table stays where it is. When the line has no room, nothing moves, and the editor tells you that your words run over the ones after them, so you can shorten them before you apply.",
+          "Words that are longer than the old ones move the rest of their line along, on the page you see and in the saved file. The next column of a table stays where it is. When the line has no room, nothing moves, and the editor tells you that your words run over the ones after them, so you can shorten them before you apply. An underline that the file draws as a line of its own does not move with the words over it.",
           "Your words are set in the text's own font when that font can write every character you typed. When it cannot, the closest standard font is used instead, or a Noto font for other alphabets, and the editor tells you which one while you type, so changed text can look slightly different from its neighbours.",
           "A retyped line stays one line, so keep it close to the length of what it replaces, or retype the paragraph instead.",
         ],
@@ -5946,7 +5946,7 @@ export const guides: Guide[] = [
       `Open the ${nameOf("annotate-pdf")} tool.`,
       "Drop your PDF on the panel that says “Drop your PDF here, or browse”, or click it to choose the file. Its pages appear in a scrolling view, with Highlight already selected in the toolbar.",
       "Press on the first word you want to mark and drag to the last. A single click on a word marks that word; on a scanned page, the drag draws a box, and a click drops a short bar you can stretch afterwards.",
-      `To change the colour, use Colour in the panel beside the page; Opacity starts at ${HIGHLIGHT_OPACITY_PCT}%. With nothing selected, these set the next highlight; to change one already on the page, click it, and the panel sets that one. Highlight stays chosen after each mark, so you can go on to the next words; Select or the Esc key ends it. With Select you can also drag a highlight to move it, or drag a handle to resize it.`,
+      `To change the colour, use Colour in the panel beside the page; Opacity starts at ${HIGHLIGHT_OPACITY_PCT}%. With nothing selected, these set the next highlight; to change one already on the page, click it, and the panel sets that one. Highlight stays chosen after each mark, so you can go on to the next words; Select or the Esc key ends it. On a phone, slide your finger along the words to mark them; up or down scrolls the page. With Select you can also drag a highlight to move it, or drag a handle to resize it.`,
       "Under “Highlights, drawings, notes and shapes”, beside Apply & download, keep Flatten into the page, or choose to save markups as comments instead.",
       `Press Apply & download. The copy downloads at once, named after your file: report.pdf becomes ${ANNOTATED_EXAMPLE_OUT}. Under Annotated PDF ready, Download annotated PDF saves it again.`,
     ],

@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import {
+  rgb,
   PDFDict,
   PDFDocument,
   PDFHexString,
@@ -37,6 +38,23 @@ export async function contract(): Promise<Buffer> {
     size: 12,
     font: plain,
   });
+  // White words in a dark band, as the head of a table has them.
+  page.drawRectangle({
+    x: 66,
+    y: 532,
+    width: 460,
+    height: 26,
+    color: rgb(0.1, 0.2, 0.5),
+  });
+  x = 72;
+  for (const [text, font] of [
+    ["Report for", plain],
+    ["Acme", bold],
+    ["third quarter", plain],
+  ] as const) {
+    page.drawText(text, { x, y: 540, size: 12, font, color: rgb(1, 1, 1) });
+    x += font.widthOfTextAtSize(text, 12) + 3.4;
+  }
   const field = doc.getForm().createTextField("name");
   field.setText("WWWWWW");
   field.addToPage(page, {

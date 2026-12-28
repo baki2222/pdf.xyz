@@ -125,6 +125,22 @@ test("a name the line has no room for is said to run over, before Apply", async 
   await expect(page.locator("[data-lines-over]")).toHaveCount(0);
 });
 
+test("white words in a dark band are still white on dark when they move", async ({
+  page,
+}) => {
+  await openContract(page, "edit-pdf");
+  await tool(page, "Edit text").click();
+  await page.getByRole("button", { name: "Edit text “Acme”" }).click();
+  const box = page.locator("[data-run-editor]");
+  await box.fill("Acme Holdings");
+  await box.press("Enter");
+  await expect(page.locator("[data-moved-words]")).toHaveText("third quarter");
+  const covers = page.locator("[data-cover]");
+  await expect(covers).toHaveCount(2);
+  for (const cover of await covers.all())
+    await expect(cover).toHaveAttribute("fill", /^rgb\(2\d, 5\d, 12\d\)$/);
+});
+
 test("an answer in a form is seen once, and goes when it is cleared", async ({
   page,
 }) => {

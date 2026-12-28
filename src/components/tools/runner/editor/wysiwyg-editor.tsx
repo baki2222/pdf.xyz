@@ -157,7 +157,12 @@ import {
   usePushedLines,
   type PushedLines,
 } from "./pushed-lines";
-import { afterPlacing, markPressed, TEXT_MARKUP_TOOLS } from "./mark-tools";
+import {
+  afterPlacing,
+  markPressed,
+  TEXT_MARKUP_TOOLS,
+  touchOf,
+} from "./mark-tools";
 import { textEditNote } from "./text-edit-note";
 import { HitArea, ObjectShape } from "./object-svg";
 import { PageCanvas } from "./page-canvas";
@@ -2402,13 +2407,19 @@ export function WysiwygEditor({
         }
       }
     };
+    /** The browser took the finger, to scroll: nothing was marked by it. */
+    const onCancel = () => {
+      if (drag.current?.kind !== "create") return onUp();
+      drag.current = null;
+      dispatch({ type: "preview", objects: null });
+    };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointercancel", onCancel);
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointercancel", onCancel);
     };
   }, [
     dispatch,
@@ -3480,7 +3491,7 @@ function PageSheet({
         tool === "edittext"
           ? undefined
           : placing
-            ? "cursor-crosshair touch-none"
+            ? cn("cursor-crosshair", touchOf(tool))
             : "cursor-default",
       )}
       style={{
@@ -3577,8 +3588,8 @@ function PageSheet({
                 onFocus={() => onFocusObject(obj.id)}
                 onDoubleClick={() => onDoubleClickObject(obj)}
                 className={cn(
-                  "touch-none outline-none",
-                  tool === "select" ? "cursor-move" : undefined,
+                  "outline-none",
+                  tool === "select" ? "cursor-move touch-none" : touchOf(tool),
                 )}
                 // A link's frame lies over its own words: with Edit text on, the
                 // press is for the words.
@@ -4069,7 +4080,9 @@ function RunEditor({
             onDone();
           }
         }}
-        className="outline-accent block border-0 bg-white p-0 outline-2 outline-offset-2 outline-dashed"
+        // See-through: the old words are covered already (`LinesUnder`), and the
+        // ones after them are seen where they are while this is typed.
+        className="outline-accent block border-0 bg-transparent p-0 outline-2 outline-offset-2 outline-dashed"
         style={{
           width: width * scale,
           height: lineBox * scale,
