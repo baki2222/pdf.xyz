@@ -242,7 +242,7 @@ const content: ToolContent = {
     },
     {
       q: "Can I convert a password-protected PDF?",
-      a: `Yes. A PDF that needs a password to open is stopped at first, with a ${PDF_PASSWORD_LABEL} field under the message. Type the password there and the pages can be converted; it is checked in your browser and never uploaded, and the PDF itself is not changed. If its author also restricted what may be done with the PDF, the field asks for the owner password, because only that one lifts restrictions. A PDF that opens freely but restricts printing or copying converts like any other, with no password. A password nobody remembers cannot be recovered here.`,
+      a: `Yes. A PDF that needs a password to open is stopped at first, with a ${PDF_PASSWORD_LABEL} field under the message. Type the password there and the pages can be converted; it is checked in your browser and never uploaded, and the PDF itself is not changed. If its author also restricted what may be done with the PDF, it has to be the owner password, because only that one lifts restrictions. A PDF that opens freely but restricts printing or copying converts like any other, with no password. A password nobody remembers cannot be recovered here.`,
     },
     {
       q: "Will the text in the JPG still be selectable or searchable?",

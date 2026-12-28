@@ -42,6 +42,10 @@ import {
 import { HYBRID_WORKER_STEP } from "@/lib/tools/processing";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { PDF_OPEN_PASSWORD_LABEL } from "@/lib/jobs/pdf-open-password";
+import {
+  OWNER_PASSWORD_LABEL,
+  PDF_PASSWORD_LABEL,
+} from "@/lib/pdf/owner-password-copy";
 import { OCR_LANGUAGES, MAX_OCR_LANGUAGES } from "@/lib/jobs/ocr";
 import {
   TRANSLATE_OCR_CHARGE_SENTENCE,
@@ -5739,11 +5743,11 @@ export const guides: Guide[] = [
       },
       {
         question: "Can it convert a password-protected PDF?",
-        answer: `Not one that needs a password to open: it stops while loading and asks you to unlock it first. ${nameOf("unlock-pdf")} removes the password if you know it, but it runs on our secure server rather than in your browser. A PDF that opens without a password and only restricts printing or copying converts like any other.`,
+        answer: `Yes, if you know the password. A PDF that needs one to open stops while loading, with a ${PDF_PASSWORD_LABEL} field under the message. Type the password there: it is checked in your browser and stays on your device. If the author also restricted the PDF, it has to be the owner password. A PDF that opens without a password and only restricts printing or copying converts like any other.`,
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-06",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-convert-pdf-to-text",
@@ -7084,8 +7088,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I split a password-protected PDF?",
-        answer:
-          "No. A PDF that needs a password to open is refused, and so is one that opens without a password but whose author restricted changes. Remove the protection first, with the password, and then split the unprotected copy.",
+        answer: `Yes, with its owner (permissions) password. A PDF that needs a password to open is stopped as it loads, and so is one that opens without a password but whose author restricted changes. Type the owner password in the ${OWNER_PASSWORD_LABEL} field under the message; it is checked in your browser and stays on your device. The split PDF has no password or restrictions. The password that only opens the PDF is enough only when its author set no restrictions.`,
       },
       {
         question: "Does it work on pages that are rotated?",
@@ -7103,7 +7106,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-11-01",
-    updated: "2026-11-22",
+    updated: "2026-12-28",
   },
   // OCR PDF's "Straighten crooked pages" (#262): OCRmyPDF --deskew, read off
   // ocr-native.ts, jobs/ocr.ts and ocr-worker-panel.tsx. Only pages with no
