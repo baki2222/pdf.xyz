@@ -604,6 +604,31 @@ export async function printToPdf(
   return new Uint8Array(buffer, byteOffset, byteLength);
 }
 
+/**
+ * `work`, or a rejection once a page we opened has lost its process: it
+ * answers nothing more. Until 2026-12-28 its visitor waited for the time
+ * limit, and then read that the page was still loading or printing. A frame's
+ * process is not the page's.
+ */
+function orCrash<T>(cdp: CdpConnection, work: Promise<T>): Promise<T> {
+  const crashed = new Promise<never>((_, reject) => {
+    const pages = new Set<string | undefined>();
+    cdp.on(({ method, params, sessionId }) => {
+      const { targetInfo } = params as { targetInfo?: { type?: string } };
+      if (
+        method === "Target.attachedToTarget" &&
+        // Attached by us, not by a page that opened it.
+        sessionId === undefined &&
+        targetInfo?.type === "page"
+      )
+        pages.add(params.sessionId as string);
+      else if (method === "Inspector.targetCrashed" && pages.has(sessionId))
+        reject(new Error("the page crashed"));
+    });
+  });
+  return Promise.race([work, crashed]);
+}
+
 /** How far a render is, for the time limit to say. */
 export interface RenderStage {
   /** Has the page loaded, and is it being laid out and printed? */
@@ -1290,7 +1315,7 @@ export function createNativeChromiumPdfRunner(
         ? planPrint({ ...options, viewport: "auto" }, extras)
         : plan;
     const printed = await withBrowser(run.signal, (cdp, stage) =>
-      drive(cdp, stage, run, target, options, plan, paperPlan),
+      orCrash(cdp, drive(cdp, stage, run, target, options, plan, paperPlan)),
     );
     if (printed.byteLength === 0 || !looksLikePdf(printed))
       throw new Error("Chromium produced no usable PDF output.");
@@ -1334,24 +1359,6 @@ export function createNativeChromiumPdfRunner(
     const died = proc.exited.then(() => {
       throw new Error("Chromium exited before the render finished.");
     });
-    // A page whose own process has crashed answers nothing more. Until
-    // 2026-12-28 its visitor waited for the time limit, and then read that the
-    // page was still loading or printing. A frame's process is not the page's.
-    const crashed = new Promise<never>((_, reject) => {
-      const pages = new Set<string | undefined>();
-      cdp.on(({ method, params, sessionId }) => {
-        const { targetInfo } = params as { targetInfo?: { type?: string } };
-        if (
-          method === "Target.attachedToTarget" &&
-          // Attached by us, not by a page that opened it.
-          sessionId === undefined &&
-          targetInfo?.type === "page"
-        )
-          pages.add(params.sessionId as string);
-        else if (method === "Inspector.targetCrashed" && pages.has(sessionId))
-          reject(new Error("the page crashed"));
-      });
-    });
     // The attempt lost its lease: stop waiting on Chromium at once. The
     // finally below kills it (SIGKILL) and removes the profile, as on a timeout.
     let onAbort: (() => void) | undefined;
@@ -1363,7 +1370,6 @@ export function createNativeChromiumPdfRunner(
     });
     deadline.catch(() => {});
     died.catch(() => {});
-    crashed.catch(() => {});
     aborted.catch(() => {});
     try {
       try {
@@ -1372,7 +1378,6 @@ export function createNativeChromiumPdfRunner(
           work(cdp, stage),
           deadline,
           died,
-          crashed,
           ...(memory ? [memory.exceeded] : []),
         ]);
       } catch (error) {
@@ -1406,7 +1411,9 @@ export function createNativeChromiumPdfRunner(
   return {
     withBrowser,
     renderPackage(pkg, run: RunControl = {}) {
-      return withBrowser(run.signal, (cdp) => drivePackage(cdp, pkg));
+      return withBrowser(run.signal, (cdp) =>
+        orCrash(cdp, drivePackage(cdp, pkg)),
+      );
     },
     renderHtml(input, options = DEFAULT_HTML_RENDER_OPTIONS, run = {}) {
       if (input.byteLength > config.maxInputBytes)

@@ -281,6 +281,29 @@ describe.skipIf(!BIN)(
       }
     });
 
+    it.each([
+      ["a page", () => runHtmlToPdf(FILES["one page of words"]!, { chromium })],
+      ["a chapter", async () => runEpubToPdf(await epub3Book(), { chromium })],
+    ])(
+      "%s whose process crashes fails at once, not at the time limit",
+      async (_, run) => {
+        const recording = CdpConnection.prototype.send;
+        CdpConnection.prototype.send = function (
+          this: CdpConnection,
+          ...[method, params, session]: Parameters<typeof recording>
+        ) {
+          return method === "Page.printToPDF"
+            ? recording.call(this, "Page.crash", {}, session)
+            : recording.call(this, method, params, session);
+        } as typeof recording;
+        try {
+          expect(await run()).toMatchObject({ ok: false, kind: "failed" });
+        } finally {
+          CdpConnection.prototype.send = recording;
+        }
+      },
+    );
+
     it("HTML: a ZIP, and one long page", async () => {
       const zip = new JSZip();
       zip.file(
