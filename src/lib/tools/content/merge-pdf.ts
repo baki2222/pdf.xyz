@@ -76,8 +76,11 @@ const linkMinutes = DEFAULT_RETENTION.outputTtlMinutes;
  * page. It follows the list order and each file's Pages selection; bookmarks
  * point at page objects, so they still open the right page. A long list runs
  * onto more contents pages. A name in another script is drawn in a
- * downloaded face (embedDrawingFont); one no shipped face can draw is
- * written with "?" for the characters it cannot draw.
+ * downloaded face. CHANGED 2026-12-28 (name-runs.ts; merge-names.test.ts
+ * reads the saved file back): each name is drawn in its own font, or fonts;
+ * a letter no shipped face has is "?", an emoji is left out, and the result
+ * names every file this happened to. Until then one such name turned all of
+ * them into "?" and nothing said so.
  *
  * ADDED 2026-10-30 (merge-alternate.ts; merge-alternate.test.ts reads page
  * order back from the saved file, page-copy.test.ts holds it to carry what
@@ -218,7 +221,7 @@ const content: ToolContent = {
     },
     {
       q: "Can the merged PDF start with a table of contents?",
-      a: "Yes: tick “Add a contents page”. The merged PDF then opens with a page headed Contents that lists each file by name, without its .pdf ending, with the page it starts on, and clicking a line jumps to that page. The page numbers count the contents page itself, so they match what your PDF reader shows, and they follow the order of the list and the pages you picked for each file. A long list continues onto more contents pages. Bookmarks still open the right pages.",
+      a: "Yes: tick “Add a contents page”. The merged PDF then opens with a page headed Contents that lists each file by name, without its .pdf ending, with the page it starts on, and clicking a line jumps to that page. The page numbers count the contents page itself, so they match what your PDF reader shows, and they follow the order of the list and the pages you picked for each file. A long list continues onto more contents pages. A name in another script is drawn with a matching font. We have no font for some letters, such as Arabic ones: each of those is printed as a question mark, emoji are left out, and the result says which names this happened to. Bookmarks still open the right pages.",
     },
     {
       q: "Will merging change the quality or size of my pages?",

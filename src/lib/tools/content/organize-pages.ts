@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { OWNER_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
 import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
 import { MAX_HISTORY } from "@/components/tools/runner/organize-history";
 
@@ -105,7 +106,7 @@ const content: ToolContent = {
     },
     {
       q: "Why does my PDF fail to open here?",
-      a: "Any encrypted PDF stops at the drop box, and the message says which lock it has. One that needs a password to open is called password-protected. One that anyone can open but whose printing or editing is locked is told it has editing restrictions instead. With the password that opens it, or for a restricted file its owner (permissions) password, Unlock PDF can remove the lock, though that step is not local: the PDF is uploaded over TLS to pdf.xyz's server. A file too damaged to parse, or one that only carries a .pdf name, gets a could-not-be-read error; Repair PDF, also a server tool, may rebuild a damaged one before you return here.",
+      a: `The message says why. An encrypted PDF stops as it opens: one that needs a password to open is called password-protected, and one that anyone can open but whose printing or editing is locked is told it has editing restrictions. Under that message is an ${OWNER_PASSWORD_LABEL} field. Type the owner (permissions) password there and the file opens here; it is checked in your browser and never uploaded. The arranged PDF is a new file that can't carry its author's encryption, so it has no password or restrictions, and the password that only opens the file is enough only when its author set no restrictions. A file too damaged to parse, or one that only carries a .pdf name, gets a could-not-be-read error; Repair PDF, which uploads the file to pdf.xyz's server, may rebuild a damaged one before you return here.`,
     },
   ],
 

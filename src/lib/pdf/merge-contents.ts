@@ -1,5 +1,13 @@
-import type { PDFDocument, PDFFont, PDFPage, PDFRef } from "pdf-lib";
+import type { PDFDocument, PDFPage, PDFRef } from "pdf-lib";
 import type { PdfLibModule } from "./pdf-lib";
+import {
+  drawnWidth,
+  drawRuns,
+  fitRuns,
+  nameNote,
+  nameRuns,
+  runsWidth,
+} from "./name-runs";
 import { embedDrawingFont } from "./unicode-font";
 
 /**
@@ -35,41 +43,21 @@ export function entriesPerPage(height: number): number {
   );
 }
 
-/** The longest prefix of `text` that fits `width`, with an ellipsis if cut. */
-function fit(text: string, font: PDFFont, size: number, width: number): string {
-  if (font.widthOfTextAtSize(text, size) <= width) return text;
-  const chars = [...text];
-  let lo = 0;
-  let hi = chars.length;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    const s = `${chars.slice(0, mid).join("").trimEnd()}…`;
-    if (font.widthOfTextAtSize(s, size) <= width) lo = mid;
-    else hi = mid - 1;
-  }
-  return `${chars.slice(0, lo).join("").trimEnd()}…`;
-}
-
-/** Characters outside Latin-1 (all of which Helvetica draws), replaced. */
-function latinOnly(text: string): string {
-  return text.replace(/[^\x20-\x7e\xa0-\xff]/gu, "?");
-}
-
 /**
  * Insert the contents pages at the front of `out`. With `padToEven`, an odd
  * number of them is followed by one blank page, so a merged file that
  * starts on the front of a sheet still does when printed double-sided; the
  * entries' numbers count it. Returns how many contents and blank pages were
- * inserted.
+ * inserted, and what to say of names not drawn as they are.
  */
 export async function addContentsPages(
   lib: PdfLibModule,
   out: PDFDocument,
   entries: readonly ContentsEntry[],
   { padToEven = false }: { padToEven?: boolean } = {},
-): Promise<{ contents: number; blank: number }> {
+): Promise<{ contents: number; blank: number; note: string | null }> {
   const { PDFName, rgb } = lib;
-  if (entries.length === 0) return { contents: 0, blank: 0 };
+  if (entries.length === 0) return { contents: 0, blank: 0, note: null };
   const first = out.getPage(0);
   const { width: w0, height: h0 } = first.getSize();
   const turned = first.getRotation().angle % 180 !== 0;
@@ -78,18 +66,6 @@ export async function addContentsPages(
   const width = Math.max(300, turned ? h0 : w0);
   const height = Math.max(400, turned ? w0 : h0);
 
-  const titles = entries.map((e) => e.title.replace(/[\r\n\t]+/g, " "));
-  let font: PDFFont;
-  let shown = titles;
-  try {
-    // The ellipsis too: a long name is cut with one.
-    font = await embedDrawingFont(out, [...titles, "…"], "sans");
-  } catch {
-    // A name no shipped face can draw: the contents still list every file,
-    // with "?" for each character that cannot be drawn.
-    shown = titles.map(latinOnly);
-    font = await embedDrawingFont(out, [...shown, "…"], "sans");
-  }
   const bold = await embedDrawingFont(out, [CONTENTS_TITLE], "sans-bold");
   const numbers = await embedDrawingFont(out, ["0123456789. "], "sans");
 
@@ -115,32 +91,38 @@ export async function addContentsPages(
       color: rgb(0.1, 0.1, 0.1),
     });
     const slice = entries.slice(p * per, (p + 1) * per);
-    slice.forEach((entry, k) => {
-      const i = p * per + k;
+    for (const [k, entry] of slice.entries()) {
       const target = order.findIndex((pg) => pg.ref === entry.page.ref);
       if (target < 0)
         throw new Error("a contents entry's page is not in the file");
       const label = String(target + 1);
-      const labelWidth = numbers.widthOfTextAtSize(label, ENTRY_SIZE);
-      const name = fit(shown[i]!, font, ENTRY_SIZE, inner - labelWidth - 24);
-      const nameWidth = font.widthOfTextAtSize(name, ENTRY_SIZE);
+      const labelWidth = drawnWidth(numbers, label, ENTRY_SIZE);
+      const name = await fitRuns(
+        out,
+        await nameRuns(out, entry.title),
+        ENTRY_SIZE,
+        inner - labelWidth - 24,
+      );
+      const nameWidth = runsWidth(name, ENTRY_SIZE);
       const y = height - MARGIN - TITLE_SIZE - TITLE_GAP - k * LINE;
-      page.drawText(name, {
-        x: MARGIN,
-        y,
-        size: ENTRY_SIZE,
-        font,
-        color: rgb(0.1, 0.1, 0.1),
-      });
+      drawRuns(
+        page,
+        name,
+        ENTRY_SIZE,
+        { x: MARGIN, y },
+        { color: rgb(0.1, 0.1, 0.1) },
+      );
       // Dot leaders between the name and its page number.
       const dotsFrom = MARGIN + nameWidth + 6;
       const dotsTo = MARGIN + inner - labelWidth - 6;
-      const unit = numbers.widthOfTextAtSize(". ", ENTRY_SIZE);
-      const n = Math.max(0, Math.floor((dotsTo - dotsFrom) / unit));
+      const space = drawnWidth(numbers, " ", ENTRY_SIZE);
+      const unit = drawnWidth(numbers, ".", ENTRY_SIZE) + space;
+      // The last dot has no space after it.
+      const n = Math.max(0, Math.floor((dotsTo - dotsFrom + space) / unit));
       if (n > 0) {
         const dots = ". ".repeat(n).trimEnd();
         page.drawText(dots, {
-          x: dotsTo - numbers.widthOfTextAtSize(dots, ENTRY_SIZE),
+          x: dotsTo - (n * unit - space),
           y,
           size: ENTRY_SIZE,
           font: numbers,
@@ -164,7 +146,7 @@ export async function addContentsPages(
         }),
       );
       page.node.addAnnot(link);
-    });
+    }
   }
-  return { contents: pageCount, blank };
+  return { contents: pageCount, blank, note: nameNote(out) };
 }

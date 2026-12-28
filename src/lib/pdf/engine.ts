@@ -179,6 +179,11 @@ export interface MergeOptions {
    */
   fileNames?: readonly string[];
   /**
+   * Told what to say beside the result when a name on the contents page or
+   * at the foot of a page is not drawn as it is (`name-runs.ts`).
+   */
+  onNameNote?: (note: string) => void;
+  /**
    * Merge PDF's Arrange pages: the merged pages, in order, as (file, page),
    * each with an optional ABSOLUTE rotation (omitted = the page keeps its
    * own). Every file must give at least one page, `files` must be listed in
@@ -256,7 +261,7 @@ export async function mergePdfs(
     const names = options.fileNames;
     const { stampFileNames } = await import("./merge-filename");
     let at = 0;
-    await stampFileNames(
+    const note = await stampFileNames(
       lib,
       sources.map(({ indices }, i) => {
         const group = {
@@ -267,6 +272,7 @@ export async function mergePdfs(
         return group;
       }),
     );
+    if (note) options.onNameNote?.(note);
   }
   // Blank pages added for double-sided printing: after odd files, and after
   // an odd contents block, which would otherwise move every file onto the
@@ -297,11 +303,17 @@ export async function mergePdfs(
     // Added before it is reported: `f?.(x)` does not evaluate `x` when `f`
     // is absent, which once skipped the contents page for every caller that
     // did not ask for the count.
-    const { contents, blank } = await addContentsPages(lib, out, entries, {
-      padToEven: options.blankAfterOdd === true,
-    });
+    const { contents, blank, note } = await addContentsPages(
+      lib,
+      out,
+      entries,
+      {
+        padToEven: options.blankAfterOdd === true,
+      },
+    );
     added += blank;
     options.onContentsPages?.(contents);
+    if (note) options.onNameNote?.(note);
   }
   if (options.blankAfterOdd) options.onBlankPages?.(added);
   stamp(out);

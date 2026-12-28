@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { OWNER_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
 import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
 import {
   BOOKLET_BACK_COVER_LABEL,
@@ -154,6 +155,10 @@ const content: ToolContent = {
       a: "No. The booklet is made in your browser tab and saved on your device; the PDF is not sent to pdf.xyz.",
     },
     {
+      q: "Can I make a booklet from a locked PDF?",
+      a: `Yes, if you have its owner (permissions) password. Choose the PDF, then type that password in the ${OWNER_PASSWORD_LABEL} field under the message. It is checked in your browser and never uploaded. The booklet is a new file that can't carry its author's encryption, so it opens without a password and without the author's restrictions. If the author set no restrictions, the password that opens the PDF works too.`,
+    },
+    {
       q: `Should I flip on the ${SHORT.toLowerCase()} or the ${LONG.toLowerCase()}?`,
       a: `Choose the edge your printer's two-sided setting uses. ${SHORT} is the usual setting for booklets on landscape sheets. If you print it and the backs come out upside down, choose ${LONG} and create the booklet again: on ${LONG}, the back of every sheet is drawn turned upside down, so the printer's turn puts it the right way up.`,
     },
@@ -167,7 +172,7 @@ const content: ToolContent = {
     },
     {
       q: "What happens to links, form fields and comments?",
-      a: "Anything set to print is drawn onto the booklet as it prints, so a filled form or a stamp looks the same on paper; a comment or stamp set to show on screen only is left off, as printing the original would leave it. They stop being interactive: a link does not open and a field cannot be edited. A value that has no drawing of its own and cannot be drawn here is named on the result. Keep the original for anything that has to stay clickable.",
+      a: "A filled form, a stamp or a comment set to print looks the same in the booklet as on paper; one set to show on screen only is left off, as printing the original would leave it. They stop being interactive: a link does not open and a field cannot be edited. The result names what is missing: a form value that cannot be drawn here, and a comment the file holds no drawing of, such as a highlight that the app left for the reader to draw. Keep the original for anything that has to stay clickable.",
     },
   ],
 

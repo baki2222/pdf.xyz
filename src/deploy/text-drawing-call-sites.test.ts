@@ -340,7 +340,10 @@ describe("text-drawing call sites", () => {
     // embedDrawingFont. A real member, not a widened scan.
     // 77 since 2026-12-28 with src/lib/pdf/auto-text.ts, which measures a
     // field's own words in the font it is given and sets their size (forms-2).
-    expect(drawing.length).toBeLessThan(78);
+    // 78 the same day with src/lib/pdf/name-runs.ts, which draws and
+    // measures the file names of Merge PDF's contents page and header line,
+    // in the faces `embedDrawingFont` gives it. A real member, as above.
+    expect(drawing.length).toBeLessThan(79);
   });
 
   it("finds the modules that are known to draw text", () => {

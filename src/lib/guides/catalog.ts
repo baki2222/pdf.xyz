@@ -42,6 +42,10 @@ import {
 import { HYBRID_WORKER_STEP } from "@/lib/tools/processing";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { PDF_OPEN_PASSWORD_LABEL } from "@/lib/jobs/pdf-open-password";
+import {
+  OWNER_PASSWORD_LABEL,
+  PDF_PASSWORD_LABEL,
+} from "@/lib/pdf/owner-password-copy";
 import { OCR_LANGUAGES, MAX_OCR_LANGUAGES } from "@/lib/jobs/ocr";
 import {
   TRANSLATE_OCR_CHARGE_SENTENCE,
@@ -2512,7 +2516,7 @@ export const guides: Guide[] = [
       "Open the Delete Pages tool.",
       "Pick the PDF you want to trim — it stays on your device the whole time.",
       "Click each page you want to delete. Hold Shift and click to select a whole run of pages at once.",
-      "Or type the pages as a list, such as 1-3, 5, and press Select.",
+      "Or type the pages as a list, such as 1-3, 5: they are ticked as you type.",
       "Delete the selected pages. At least one page has to stay, so the tool will not remove every page.",
       "Download the trimmed PDF.",
     ],
@@ -2522,7 +2526,7 @@ export const guides: Guide[] = [
         heading: "Three ways to select pages",
         body: [
           "Clicking a thumbnail selects that page, and clicking it again deselects it. Holding Shift while you click selects every page between the one you touched last and this one — the quick way to clear out a run of pages at the end of a scan. When a thumbnail is too small to tell a blank page or a repeat from its neighbours, the enlarge button in the tile's top corner opens the page large, with Previous page and Next page to step through and Select page to mark it.",
-          `Typing is faster in a long document. Enter single pages and ranges separated by commas — 1-3, 5 selects pages one to three and page five — and press Select. A range can be left open: 10- runs from page ten to the end. To delete every other page, press Even pages for 2, 4, 6 and so on, or Odd pages for 1, 3, 5 and so on.`,
+          `Typing is faster in a long document. Enter single pages and ranges separated by commas — 1-3, 5 selects pages one to three and page five — and they are ticked as you type. A range can be left open: 10- runs from page ten to the end. To delete every other page, press Even pages for 2, 4, 6 and so on, or Odd pages for 1, 3, 5 and so on.`,
           "Select all, Clear, Invert, Odd pages and Even pages work on the whole selection. Invert flips it — every selected page becomes unselected and every other page becomes selected — which helps when it is easier to pick the pages you want to keep.",
         ],
       },
@@ -2560,7 +2564,7 @@ export const guides: Guide[] = [
       },
       {
         question: "How do I delete every other page?",
-        answer: `Press Even pages to select pages 2, 4, 6 and so on, or Odd pages for 1, 3, 5 and so on, and Delete removes them. For another pattern, type the pages as a list — for example ${EVERY_OTHER_PAGE_EXAMPLE} — and press Select.`,
+        answer: `Press Even pages to select pages 2, 4, 6 and so on, or Odd pages for 1, 3, 5 and so on, and Delete removes them. For another pattern, type the pages as a list — for example ${EVERY_OTHER_PAGE_EXAMPLE} — and they are ticked as you type.`,
       },
       {
         question: "How large can the PDF be?",
@@ -2568,7 +2572,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-12-06",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-convert-markdown-to-pdf",
@@ -5423,7 +5427,7 @@ export const guides: Guide[] = [
       `Open the ${nameOf("extract-pages")} tool.`,
       "Pick the PDF, or drop it on the dashed area. It stays on your device, and a grid of page thumbnails fills in.",
       "Click each page you want to keep. Hold Shift and click to select a whole run of pages at once.",
-      "Or type the pages as a list, such as 1-3, 5, and press Select.",
+      "Or type the pages as a list, such as 1-3, 5: they are ticked as you type.",
       "Press the button under the pages to build the new file on your device. It counts your selection, so it reads Extract 4 pages when four are chosen.",
       "Press Download PDF to save the new file, or Start over to load another document.",
     ],
@@ -5433,7 +5437,7 @@ export const guides: Guide[] = [
         heading: "Ways to select pages",
         body: [
           "Clicking a thumbnail selects that page, and clicking it again deselects it. Holding Shift while you click selects every page between the one you touched last and this one.",
-          `In a long document, typing is faster. Enter single pages and ranges separated by commas, such as 1-3, 5, and press Select. A range can be left open: 8- runs from page eight to the end. To keep every other page, press Odd pages for 1, 3, 5 and so on, or Even pages for 2, 4, 6 and so on. Typing a list replaces the current selection, and you can fine-tune it by clicking thumbnails afterwards.`,
+          `In a long document, typing is faster. Enter single pages and ranges separated by commas, such as 1-3, 5, and they are ticked as you type. A range can be left open: 8- runs from page eight to the end. To keep every other page, press Odd pages for 1, 3, 5 and so on, or Even pages for 2, 4, 6 and so on. Typing a list replaces the current selection, and you can fine-tune it by clicking thumbnails afterwards.`,
           "Select all, Clear, Invert, Odd pages and Even pages change the whole selection at once. Invert is handy when it is easier to click the few pages you do not want: select those, press Invert, and extract the rest.",
         ],
       },
@@ -5480,7 +5484,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-06",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-summarize-a-pdf",
@@ -5741,11 +5745,11 @@ export const guides: Guide[] = [
       },
       {
         question: "Can it convert a password-protected PDF?",
-        answer: `Not one that needs a password to open: it stops while loading and asks you to unlock it first. ${nameOf("unlock-pdf")} removes the password if you know it, but it runs on our secure server rather than in your browser. A PDF that opens without a password and only restricts printing or copying converts like any other.`,
+        answer: `Yes, if you know the password. A PDF that needs one to open stops while loading, with a ${PDF_PASSWORD_LABEL} field under the message. Type the password there: it is checked in your browser and stays on your device. If the author also restricted the PDF, it has to be the owner password. A PDF that opens without a password and only restricts printing or copying converts like any other.`,
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-06",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-convert-pdf-to-text",
@@ -7086,8 +7090,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I split a password-protected PDF?",
-        answer:
-          "No. A PDF that needs a password to open is refused, and so is one that opens without a password but whose author restricted changes. Remove the protection first, with the password, and then split the unprotected copy.",
+        answer: `Yes, with its owner (permissions) password. A PDF that needs a password to open is stopped as it loads, and so is one that opens without a password but whose author restricted changes. Type the owner password in the ${OWNER_PASSWORD_LABEL} field under the message; it is checked in your browser and stays on your device. The split PDF has no password or restrictions. The password that only opens the PDF is enough only when its author set no restrictions.`,
       },
       {
         question: "Does it work on pages that are rotated?",
@@ -7105,7 +7108,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-11-01",
-    updated: "2026-11-22",
+    updated: "2026-12-28",
   },
   // OCR PDF's "Straighten crooked pages" (#262): OCRmyPDF --deskew, read off
   // ocr-native.ts, jobs/ocr.ts and ocr-worker-panel.tsx. Only pages with no

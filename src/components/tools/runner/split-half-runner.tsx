@@ -39,6 +39,7 @@ import {
   SinglePdfRunner,
   type SinglePdfBatch,
 } from "./single-pdf-runner";
+import { OwnerPasswordDoor } from "./owner-password-door";
 import {
   CheckboxField,
   PrivacyLine,
@@ -198,14 +199,23 @@ const batch = (props: SinglePdfBatch) => <SplitHalfBatch {...props} />;
 
 export function SplitHalfRunner() {
   return (
-    <SinglePdfRunner
-      hint="One or more PDFs · pages split in half locally in your browser"
-      batch={batch}
-      handoffSlug="split-pdf-pages-in-half"
+    <OwnerPasswordDoor
+      tool="split-pdf-pages-in-half"
       toolName="Split PDF Pages in Half"
+      editor={(pdf, reset) => <SplitHalfEditor pdf={pdf} onReset={reset} />}
     >
-      {(pdf, reset) => <SplitHalfEditor pdf={pdf} onReset={reset} />}
-    </SinglePdfRunner>
+      {(errorAside, editor) => (
+        <SinglePdfRunner
+          hint="One or more PDFs · pages split in half locally in your browser"
+          batch={batch}
+          handoffSlug="split-pdf-pages-in-half"
+          toolName="Split PDF Pages in Half"
+          errorAside={errorAside}
+        >
+          {editor}
+        </SinglePdfRunner>
+      )}
+    </OwnerPasswordDoor>
   );
 }
 

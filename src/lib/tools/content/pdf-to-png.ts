@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { PDF_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
 import { CUSTOM_DPI_CEILING_SENTENCE } from "../raster-custom-copy";
 import { BOARD_PAGE_LIMIT_SENTENCE } from "@/lib/pdf/pdfjs-board-limit";
 import {
@@ -71,7 +72,9 @@ const BG_CLEAR = bgLabel("transparent");
  *    so it converts; only a file that needs a password to open is refused, with
  *    PDF_NEEDS_PASSWORD_MESSAGE. Until then this said ANY /Encrypt was refused;
  *    encryption-claims.test.ts now holds the page to the runner's reader.
- *    Unlock PDF is processing "server" in the catalogue.
+ *    Unlock PDF is processing "server" in the catalogue. CHANGED 2026-12-28
+ *    (pictures-6): under that refusal is a password field
+ *    (owner-password-door.tsx), checked in the browser by openForCopy.
  *  - pages and colour (ADDED 2026-10-24): a "Pages" section with "All
  *    pages" (the default) and "Select pages", which shows a text box read by
  *    rasterPageSelection → parsePageList (ranges.ts, the parser Extract Pages
@@ -159,7 +162,7 @@ const content: ToolContent = {
 
   intro: [
     "PDF to PNG, a page-to-image converter, draws each page of a PDF (or only the pages you pick) onto a canvas and saves the result as a PNG: a picture of the whole page, with text, vector graphics and photos flattened into one image. PNG is lossless, so small type and hairline rules keep their edges instead of gaining the ringing JPEG leaves around sharp contrast. As with any page image, the words inside can no longer be selected or searched.",
-    `The conversion runs on your own device: a copy of pdf.js bundled with pdf.xyz draws the pages inside your browser tab, and the PDF is not uploaded. When a page holds JBIG2 or JPEG 2000 images, the code that decodes them is fetched from pdf.xyz's own site, never a third-party CDN. It takes PDFs of at most ${ceilingMb} MB each, and two or more at once open as a batch. ${BOARD_PAGE_LIMIT_SENTENCE} A PDF that needs a password to open stops as it loads, with a message that it is password-protected and must be unlocked first. One that opens without a password and merely restricts printing or copying converts like any other.`,
+    `The conversion runs on your own device: a copy of pdf.js bundled with pdf.xyz draws the pages inside your browser tab, and the PDF is not uploaded. When a page holds JBIG2 or JPEG 2000 images, the code that decodes them is fetched from pdf.xyz's own site, never a third-party CDN. It takes PDFs of at most ${ceilingMb} MB each, and two or more at once open as a batch. ${BOARD_PAGE_LIMIT_SENTENCE} A PDF that needs a password to open stops as it loads, with a ${PDF_PASSWORD_LABEL} field under the message: the password is checked in your browser and never uploaded, and if the author also restricted the PDF it has to be the owner password. One that opens without a password and merely restricts printing or copying converts like any other.`,
     `Pick ${presetSentence}, or press Custom and type any whole number of DPI from ${customRange}. ${CUSTOM_DPI_CEILING_SENTENCE} Pages render at the density chosen and keep the rotation stored in the PDF, though an oversized page such as a poster is scaled down to a fixed pixel ceiling. Under ${RASTER_BACKGROUND_LABEL}, ${BG_WHITE} is selected at the start and paints each page onto white; ${BG_CLEAR} leaves every part of the page that the PDF does not paint see-through, so a logo, signature or diagram can sit on a coloured slide. A one-page PDF saves as a single image (logo.pdf gives ${exampleSingle}). When more than one page is rendered they are bundled into a ZIP, with leading zeros on the page numbers so they have as many digits as the page count: all pages of a ${EXAMPLE_PAGES}-page manual.pdf give ${exampleZip}, which contains ${exampleFirst} up to ${exampleLast}. Grayscale renders the pages in shades of grey. ${BW}: ${BLACK_WHITE_HINT.png}`,
   ],
 

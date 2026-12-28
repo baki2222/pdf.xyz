@@ -1,6 +1,7 @@
 "use client";
 
 import { SinglePdfRunner } from "../single-pdf-runner";
+import { OwnerPasswordDoor } from "../owner-password-door";
 import { lazyPanel } from "../lazy-panel";
 
 /**
@@ -18,13 +19,22 @@ const booklet = lazyPanel(
 export function BookletRunner() {
   booklet.useIntent();
   return (
-    <SinglePdfRunner
-      hint="One PDF · pages put in booklet order locally in your browser"
-      handoffSlug="booklet-pdf"
+    <OwnerPasswordDoor
+      tool="booklet-pdf"
       toolName="PDF Booklet Maker"
-      prepare={booklet.prepare}
+      editor={(pdf, reset) => <booklet.Panel pdf={pdf} onReset={reset} />}
     >
-      {(pdf, reset) => <booklet.Panel pdf={pdf} onReset={reset} />}
-    </SinglePdfRunner>
+      {(errorAside, editor) => (
+        <SinglePdfRunner
+          hint="One PDF · pages put in booklet order locally in your browser"
+          handoffSlug="booklet-pdf"
+          toolName="PDF Booklet Maker"
+          prepare={booklet.prepare}
+          errorAside={errorAside}
+        >
+          {editor}
+        </SinglePdfRunner>
+      )}
+    </OwnerPasswordDoor>
   );
 }

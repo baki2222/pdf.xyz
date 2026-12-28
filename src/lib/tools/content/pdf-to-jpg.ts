@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { PDF_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
 import { CUSTOM_DPI_CEILING_SENTENCE } from "../raster-custom-copy";
 import { BOARD_PAGE_LIMIT_SENTENCE } from "@/lib/pdf/pdfjs-board-limit";
 import {
@@ -69,6 +70,8 @@ import {
  *    pdf-lib refused every /Encrypt until then; encryption-claims.test.ts now
  *    holds the page to the runner's reader. Unlock PDF is a SERVER tool and
  *    its panel requires a non-empty password, so the FAQ says both.
+ *    CHANGED 2026-12-28 (pictures-6): under that refusal is a password field
+ *    (owner-password-door.tsx), checked in the browser by openForCopy.
  *  - decoders: PDFJS_DOCUMENT_DEFAULTS (wasm-assets.ts) passes wasmUrl and
  *    cMapUrl pointing at /pdfjs-wasm/ and /pdfjs-cmaps/ on our own origin; the
  *    pdfjs worker is bundled via new URL(..., import.meta.url).
@@ -179,7 +182,7 @@ const content: ToolContent = {
   intro: [
     `PDF to JPG paints the pages of your PDF — all of them, or only the ones you pick — onto a canvas with pdf.js and saves each one as a JPEG picture, in colour, in grayscale or in black and white, with the page's built-in rotation applied. The renderer and its decoders for JPEG 2000 and JBIG2 images load from pdf.xyz itself, and all of the drawing and encoding is done by your own browser: the PDF is not uploaded.`,
     `There are ${RASTER_RESOLUTIONS.length} preset resolutions to choose from: ${presetList}. ${customSentence} ${startSentence} Under ${JPEG_QUALITY_LABEL}, choose ${qualityChoices} out of 100; ${qualityDefault.label} is selected at the start, and this browser remembers the one you convert with. ${qualitySmallest.label} gives the lightest JPEGs for an upload limit, at the cost of some sharpness around text. Every JPEG has a white background, since JPEG cannot store transparency. A one-page PDF downloads as a single file (flyer.pdf becomes ${exampleSingle}). When more than one page is rendered they arrive as a ZIP: all pages of a ${EXAMPLE_PAGES}-page report.pdf become ${exampleZip}, holding ${exampleFirst} through ${exampleLast}, with page numbers zero-padded to the width of the page count so the images sort in reading order. Grayscale saves single-channel JPEGs, which are smaller than colour ones. ${colourLabel("bw")} is for text and scans: ${BLACK_WHITE_HINT.jpg}`,
-    `It takes PDFs of up to ${maxMb} MB each, and two or more at once open as a batch. ${BOARD_PAGE_LIMIT_SENTENCE} One that needs a password to open stops at the loading step, with a message saying it is password-protected. A PDF that opens without a password converts even if its author restricted printing or copying. When pdf.js fails to decode an embedded image, the result panel states how many images could not be decoded rather than leaving you to spot the gap yourself.`,
+    `It takes PDFs of up to ${maxMb} MB each, and two or more at once open as a batch. ${BOARD_PAGE_LIMIT_SENTENCE} One that needs a password to open stops at the loading step, and a ${PDF_PASSWORD_LABEL} field takes that password there. A PDF that opens without a password converts even if its author restricted printing or copying. When pdf.js fails to decode an embedded image, the result panel states how many images could not be decoded rather than leaving you to spot the gap yourself.`,
   ],
 
   useCases: [
@@ -238,8 +241,8 @@ const content: ToolContent = {
       a: `Yes. Click Select pages and type them, for example 1-3, 5, or press them on the thumbnails under the box. Only those pages are rendered, and each image keeps its page number from the PDF: page 5 of a ${EXAMPLE_PAGES}-page report.pdf is ${pageImageName("report.pdf", 4, EXAMPLE_PAGES, "jpg")}, whether it downloads on its own or, with more than one page chosen, in the ZIP.`,
     },
     {
-      q: "Why was my password-protected PDF rejected?",
-      a: "Because it needs a password to open, and the converter cannot read a page without it. A PDF that opens freely but restricts printing or copying converts like any other. Unlock PDF removes the password when you enter it; it cannot recover one. Be aware that Unlock PDF, unlike this conversion, does not run in your browser: the locked file and the password you type are uploaded to pdf.xyz's secure server. Convert the unlocked copy here afterwards.",
+      q: "Can I convert a password-protected PDF?",
+      a: `Yes. A PDF that needs a password to open is stopped at first, with a ${PDF_PASSWORD_LABEL} field under the message. Type the password there and the pages can be converted; it is checked in your browser and never uploaded, and the PDF itself is not changed. If its author also restricted what may be done with the PDF, it has to be the owner password, because only that one lifts restrictions. A PDF that opens freely but restricts printing or copying converts like any other, with no password. A password nobody remembers cannot be recovered here.`,
     },
     {
       q: "Will the text in the JPG still be selectable or searchable?",

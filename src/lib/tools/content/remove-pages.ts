@@ -102,7 +102,7 @@ const content: ToolContent = {
     },
     {
       title: "Select the pages to remove",
-      body: "Click thumbnails, Shift-click for a run, or fill in the field whose placeholder reads e.g. 1-3, 5, then press Select or Enter. Select all, Clear and Invert adjust the selection, and Even pages or Odd pages selects every other page in one press: 2, 4, 6 and so on, or 1, 3, 5 and so on.",
+      body: "Click thumbnails, Shift-click for a run, or fill in the field whose placeholder reads e.g. 1-3, 5: the pages are ticked as you type. Select all, Clear and Invert adjust the selection, and Even pages or Odd pages selects every other page in one press: 2, 4, 6 and so on, or 1, 3, 5 and so on.",
     },
     {
       title: "Delete them",
@@ -117,7 +117,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "What can I enter in the page box?",
-      a: "Entries separated by commas, semicolons or spaces: 6 marks one page, 4-9 marks a span, 12- marks page 12 through the end, and -3 marks pages 1 to 3. A range pasted from a document with a long dash, such as one copied from a report, works the same as one typed with a hyphen. Nothing is removed until you press Delete 3 pages, the button that counts what is marked. A backwards range, page 0, or a page beyond the end is rejected with a message naming the entry. Applying a list replaces whatever was selected before.",
+      a: "Entries separated by commas, semicolons or spaces: 6 marks one page, 4-9 marks a span, 12- marks page 12 through the end, and -3 marks pages 1 to 3. A range pasted from a document with a long dash, such as one copied from a report, works the same as one typed with a hyphen. Nothing is removed until you press Delete 3 pages, the button that counts what is marked. A backwards range, page 0, or a page beyond the end is rejected with a message naming the entry. Typing a list replaces whatever was selected before.",
     },
     {
       q: "Can I delete every page in the PDF?",

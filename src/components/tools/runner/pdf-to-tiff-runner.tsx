@@ -51,6 +51,7 @@ import {
 } from "./runner-kit";
 import { RunBar } from "./run-bar";
 import { FileHeader, SinglePdfRunner } from "./single-pdf-runner";
+import { OwnerPasswordDoor } from "./owner-password-door";
 import type { LoadedPdf } from "./use-single-pdf";
 import { useZipDownload } from "./use-zip-download";
 import { LazyPagePicker } from "./page-picker-lazy";
@@ -74,15 +75,25 @@ interface TiffResult {
 /** PDF to TIFF (audit catalogue-missing-tools#4, search-demand#9). */
 export function PdfToTiffRunner() {
   return (
-    <SinglePdfRunner
-      hint="One PDF · its pages become one TIFF, or a TIFF each, made in your browser"
-      handoffSlug="pdf-to-tiff"
+    <OwnerPasswordDoor
+      tool="pdf-to-tiff"
       toolName="PDF to TIFF"
       writesPdf={false}
-      reader="pdfjs"
+      editor={(pdf, reset) => <TiffEditor pdf={pdf} onStartOver={reset} />}
     >
-      {(pdf, reset) => <TiffEditor pdf={pdf} onStartOver={reset} />}
-    </SinglePdfRunner>
+      {(errorAside, editor) => (
+        <SinglePdfRunner
+          hint="One PDF · its pages become one TIFF, or a TIFF each, made in your browser"
+          handoffSlug="pdf-to-tiff"
+          toolName="PDF to TIFF"
+          writesPdf={false}
+          reader="pdfjs"
+          errorAside={errorAside}
+        >
+          {editor}
+        </SinglePdfRunner>
+      )}
+    </OwnerPasswordDoor>
   );
 }
 

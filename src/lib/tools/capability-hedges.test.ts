@@ -2276,7 +2276,8 @@ describe("the ocrOwnerPassword subject (competitor-audit backlog #11, 2026-11-17
   it("reaches OCR PDF's restricted-PDF use case (members printed, bounded)", () => {
     const found = members();
     expect(found.length, found.join("\n")).toBeGreaterThanOrEqual(1);
-    expect(found.length, found.join("\n")).toBeLessThan(12);
+    // Was 12; four more tools take the owner password since 2026-12-28.
+    expect(found.length, found.join("\n")).toBeLessThan(18);
     expect(
       found.some((m) => m.startsWith("ocr-pdf useCases")),
       found.join("\n"),

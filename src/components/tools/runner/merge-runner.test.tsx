@@ -177,6 +177,22 @@ describe("merge-pdf: the options reach the downloaded file", () => {
     expect(widths).toEqual([11, 12, 13, 21, 22]);
   }, 30_000);
 
+  it("a name on the contents page that we cannot draw whole is given beside the result", async () => {
+    // organize-2, 2026-12-28: "???" on page 1, and "PDFs merged" said nothing.
+    const party = String.fromCodePoint(0x1f389);
+    await mountWith([
+      pdfFile(await pdfOfWidths([300]), `Paid ${party}.pdf`),
+      pdfFile(await pdfOfWidths([310]), "Report.pdf"),
+    ]);
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /^add a contents page/i }),
+    );
+    const { summary } = await mergeAndRead();
+    expect(summary).toContain(`“Paid ${party}”`);
+    expect(summary).toMatch(/an emoji is left out/);
+    expect(summary).not.toContain("“Report”");
+  });
+
   it("'Print each file's name at the foot of its pages' stamps the names into the download", async () => {
     await mountWith([
       pdfFile(await pdfOfWidths([300]), "exhibit-a.pdf"),

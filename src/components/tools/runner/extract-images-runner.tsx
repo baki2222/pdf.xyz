@@ -98,6 +98,7 @@ export function ExtractImagesRunner() {
         tool="extract-images"
         toolName="Extract Images"
         writesPdf={false}
+        onReset={() => setOwned(null)}
       >
         <ExtractImagesEditor pdf={owned} onReset={() => setOwned(null)} />
       </OwnedPdf>

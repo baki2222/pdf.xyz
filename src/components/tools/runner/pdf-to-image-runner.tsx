@@ -79,6 +79,7 @@ import {
   SinglePdfRunner,
   type SinglePdfBatch,
 } from "./single-pdf-runner";
+import { OwnerPasswordDoor } from "./owner-password-door";
 import type { LoadedPdf } from "./use-single-pdf";
 import { useZipDownload } from "./use-zip-download";
 import { LazyPagePicker } from "./page-picker-lazy";
@@ -148,19 +149,29 @@ export function PdfToImageRunner({ slug }: { slug: string }) {
   const format = rasterFormatForSlug(slug);
   const label = format.toUpperCase();
   return (
-    <SinglePdfRunner
-      hint={`One or more PDFs · each page (or the pages you choose, for one file) becomes a ${label} image, rendered locally in your browser`}
-      batch={format === "png" ? batchPng : batchJpg}
-      handoffSlug={format === "png" ? "pdf-to-png" : "pdf-to-jpg"}
+    <OwnerPasswordDoor
+      tool={format === "png" ? "pdf-to-png" : "pdf-to-jpg"}
       toolName={`PDF to ${label}`}
       writesPdf={false}
-      reader="pdfjs"
-      prepare={loadRasterDefaults}
-    >
-      {(pdf, reset) => (
+      editor={(pdf, reset) => (
         <PdfToImageEditor pdf={pdf} format={format} onReset={reset} />
       )}
-    </SinglePdfRunner>
+    >
+      {(errorAside, editor) => (
+        <SinglePdfRunner
+          hint={`One or more PDFs · each page (or the pages you choose, for one file) becomes a ${label} image, rendered locally in your browser`}
+          batch={format === "png" ? batchPng : batchJpg}
+          handoffSlug={format === "png" ? "pdf-to-png" : "pdf-to-jpg"}
+          toolName={`PDF to ${label}`}
+          writesPdf={false}
+          reader="pdfjs"
+          prepare={loadRasterDefaults}
+          errorAside={errorAside}
+        >
+          {editor}
+        </SinglePdfRunner>
+      )}
+    </OwnerPasswordDoor>
   );
 }
 
