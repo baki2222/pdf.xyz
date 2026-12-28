@@ -44,7 +44,7 @@ const isSpace = (c: number | undefined) =>
 const DELIMITERS = new Set([..."()<>[]{}/%"].map(code));
 const isNumeric = (c: number | undefined) =>
   c !== undefined && ((c >= 48 && c <= 57) || c === DOT || c === DASH);
-const WORDS = new Set(["true", "false", "null", "R"]);
+const WORDS = new Set(["true", "false", "null"]);
 
 /** Is `word` at `at`? */
 const has = (pdf: Buffer, at: number, word: string) =>
@@ -97,7 +97,13 @@ function endOfValue(pdf: Buffer, at: number): number {
           : !isSpace(pdf[at]) && !DELIMITERS.has(pdf[at]!)
       );
       if (number) need(isSpace(pdf[at]) || DELIMITERS.has(pdf[at]!));
-      else if (c !== SLASH) need(WORDS.has(pdf.toString("latin1", from, at)));
+      else {
+        const word = pdf.toString("latin1", from, at);
+        // Chromium writes any other byte of a name as #xx, and every
+        // object's generation is 0.
+        if (c === SLASH) need(/^[!-~]+$/.test(word));
+        else need(word === "R" ? has(pdf, from - 3, " 0 ") : WORDS.has(word));
+      }
     }
   } while (open.length > 0);
   return at;

@@ -254,6 +254,10 @@ describe("packing what Chromium printed", () => {
       printedPdf(swap("/Lang (en)>>\nendobj\n", "/Lang (en)>>\nendobj\n\n")),
     "a string that does not end": () => printedPdf(swap("(en)", "(en")),
     "a word no PDF has": () => printedPdf(swap("null true", "null trve")),
+    "a name with a byte no name has": () =>
+      printedPdf(swap("/Marked true", "/Mark\u00e9d true")),
+    "a reference to a later generation": () =>
+      printedPdf(swap("/Pages 5 0 R", "/Pages 5 1 R")),
     "a comment inside": () => printedPdf(swap("null true", "%null true")),
     "a stream longer than it says": () =>
       printedPdf(swap("(Printed words)", "(Printed more words)")),

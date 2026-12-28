@@ -1,5 +1,5 @@
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CHROMIUM_ENV_PASSTHROUGH,
   HTML_DOCUMENT_URL,
@@ -1357,16 +1357,15 @@ describe("what the time limit says a page was doing", () => {
     page: Parameters<typeof fakeChromium>[0],
     { tool, url } = { tool: "html-to-pdf", url: "" },
   ) {
-    const chromium = createNativeChromiumPdfRunner(
-      { ...config, timeoutMs: 2_000 },
-      {
-        launch: fakeChromium(page).launch,
-        fs: fsStub(),
-        resolveOnPath: () => true,
-        network: publicNet,
-      },
-    );
-    const result = await createHtmlRenderProcessor({ chromium }).process({
+    const chromium = createNativeChromiumPdfRunner(config, {
+      launch: fakeChromium(page).launch,
+      fs: fsStub(),
+      resolveOnPath: () => true,
+      network: publicNet,
+    });
+    // The time limit comes when the clock is moved, however busy the machine.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const running = createHtmlRenderProcessor({ chromium }).process({
       tool,
       options: url ? { url } : {},
       inputs: url
@@ -1380,18 +1379,19 @@ describe("what the time limit says a page was doing", () => {
             },
           ],
     });
+    await vi.advanceTimersByTimeAsync(2 * config.timeoutMs);
+    const result = await running;
     if (result.ok) throw new Error("it was printed");
     return result.error;
   }
+  afterEach(() => vi.useRealTimers());
   const PRINTING = { printTakesMs: 60_000 };
   // The print is asked for, and Chromium holds it until the page has loaded.
   const LOADING = { mainLoading: { from: 0, to: 1e9 } };
 
   it("an uploaded page: loading or printing, and final either way", async () => {
-    const [loading, printing] = await Promise.all([
-      refusal(LOADING),
-      refusal(PRINTING),
-    ]);
+    const loading = await refusal(LOADING);
+    const printing = await refusal(PRINTING);
     expect(loading).toMatchObject({
       retryable: false,
       message: expect.stringMatching(
@@ -1406,10 +1406,8 @@ describe("what the time limit says a page was doing", () => {
   });
 
   it("a webpage: tried again while it was loading, and not once it was printing", async () => {
-    const [loading, printing] = await Promise.all([
-      refusal(LOADING, URL_JOB),
-      refusal(PRINTING, URL_JOB),
-    ]);
+    const loading = await refusal(LOADING, URL_JOB);
+    const printing = await refusal(PRINTING, URL_JOB);
     expect(loading).toMatchObject({
       retryable: true,
       message: expect.stringMatching(/still loading or running script/),
@@ -1534,16 +1532,17 @@ describe("the size of what is printed", () => {
         return result.error.message;
       };
       const roomy = { maxOutputBytes: 1e6 };
-      expect(await refused(roomy)).toBeNull();
-      expect(
-        await refused({ ...roomy, maxRawBytes: printed.length }),
-      ).toBeNull();
-      expect(
-        await refused({ ...roomy, maxRawBytes: printed.length - 1 }),
-      ).toMatch(
+      const [free, atMost, unpacked, packed] = await Promise.all([
+        refused(roomy),
+        refused({ ...roomy, maxRawBytes: printed.length }),
+        refused({ ...roomy, maxRawBytes: printed.length - 1 }),
+        refused({ maxOutputBytes: 2048 }),
+      ]);
+      expect([free, atMost]).toEqual([null, null]);
+      expect(unpacked).toMatch(
         /makes a larger PDF than our server can work on, so.*not tried/,
       );
-      expect(await refused({ maxOutputBytes: 2048 })).toMatch(
+      expect(packed).toMatch(
         /came out larger than 2,048 bytes, the most \w+ to PDF returns, so.*not tried/,
       );
     },
