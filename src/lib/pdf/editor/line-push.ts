@@ -24,7 +24,8 @@ import { needsUnicodeFace, standardFontKey } from "./text";
  *
  * Only words of the same piece of text move, those with no more than a wide
  * space before them. The next column or cell of a table stays, and is where the
- * room ends. When there is not room for all of it nothing moves, and the edit is
+ * room ends. (A cell that stands near a full one is known by the row over or
+ * under it; in a table of one row it is not.) When there is not room for all of it nothing moves, and the edit is
  * said to run over (`over`) before Apply is pressed.
  *
  * All of it is measured along the baseline, in points of the page.
@@ -32,6 +33,15 @@ import { needsUnicodeFace, standardFontKey } from "./text";
 
 /** A space wider than this, in ems, is a gap between two columns. */
 const COLUMN_GAP_EM = 1.2;
+/**
+ * A gap wider than this, in ems, is one too when what comes after it is in line
+ * with the words over or under it. Between two cells of a table in Word it is
+ * 10.8 points, which a full cell leaves alone.
+ */
+const CELL_GAP_EM = 0.6;
+/** How far off those lines may be, in ems, and how nearly in line, points. */
+const NEAR_LINES_EM = 3.5;
+const IN_LINE = 0.6;
 /** Of a space in a justified line this much is kept, in ems. */
 const KEPT_GAP_EM = 0.6;
 /** Nearer than this to the next column is too near, in ems. */
@@ -120,10 +130,30 @@ export function restOfLine(
       return [{ r, style, from: at + from, to: at + to }];
     })
     .sort((p, q) => p.from - q.from);
+  /** Does a line near this one begin or end a run where `r` does? */
+  const inColumn = (r: TextRun) => {
+    const from = along(r.transform[4], r.transform[5]);
+    return runs.some(({ page, transform: t, width, str }) => {
+      if (page !== run.page || !str.trim()) return false;
+      if ((t[0] * dx + t[1] * dy) / (Math.hypot(t[0], t[1]) || 1) < 0.999)
+        return false;
+      const off = Math.abs(across(t[4], t[5]));
+      if (off <= SAME_LINE_EM * r.size || off > NEAR_LINES_EM * r.size)
+        return false;
+      const at = along(t[4], t[5]);
+      return (
+        Math.abs(at - from) < IN_LINE ||
+        Math.abs(at + width - from - r.width) < IN_LINE
+      );
+    });
+  };
   const after: LineMate[] = [];
   let end = own[1];
   for (const { r, style, from, to } of next) {
-    const apart = from - end > COLUMN_GAP_EM * Math.max(run.size, r.size);
+    const em = Math.max(run.size, r.size);
+    const apart =
+      from - end > COLUMN_GAP_EM * em ||
+      (from - end > CELL_GAP_EM * em && inColumn(r));
     const stays =
       apart ||
       style.refusal !== null ||

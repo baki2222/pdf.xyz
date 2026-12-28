@@ -259,6 +259,37 @@ describe("a longer name in the middle of a line", () => {
     expect([...(await said(long)).over.values()]).toEqual(["words"]);
   });
 
+  it("a full cell of a table does not move the next one, which is near it", async () => {
+    // Word leaves 10.8 points between two cells: less than a wide space.
+    const doc = await PDFDocument.create();
+    const p = doc.addPage([595, 842]);
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const next = 72 + font.widthOfTextAtSize(OLD, SIZE) + 10.8;
+    for (const [i, row] of [
+      [OLD, "London", "1,200.00"],
+      ["Contoso GmbH", "Berlin", "900.00"],
+    ].entries()) {
+      const y = 700 - i * 20;
+      p.drawText(row[0]!, { x: 72, y, size: SIZE, font });
+      p.drawText(row[1]!, { x: next, y, size: SIZE, font });
+      p.drawText(row[2]!, {
+        x: next + 95 - font.widthOfTextAtSize(row[2]!, SIZE),
+        y,
+        size: SIZE,
+        font,
+      });
+    }
+    const bytes = await doc.save({ useObjectStreams: false });
+    const list = await edits(bytes, [[OLD, "Harbour Lane Holdings Ltd"]]);
+    const now = await placed((await exportEditedPdf(bytes, list)).bytes);
+    expect(now.slice(1)).toEqual((await placed(bytes)).slice(1));
+    expect(now).toHaveLength(3);
+    expect([...(await said(list)).over.values()]).toEqual(["words"]);
+    // A cell whose right end is the column's, as numbers are set.
+    const [city] = await edits(bytes, [["London", "London"]]);
+    expect(city!.line!.words).toBe(true);
+  });
+
   it("the last words of a line that leave the page are said to", async () => {
     const bytes = await page(SENTENCE);
     const list = await edits(bytes, [
