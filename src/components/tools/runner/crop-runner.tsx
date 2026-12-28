@@ -65,8 +65,15 @@ import { usePageImage } from "./use-page-image";
 import { evenPages, oddPages } from "./selection";
 import { pagesInText } from "./page-picker-text";
 import { lazyPart } from "../lazy-part";
+import { RunReason } from "./run-reason";
 
-const START_MARGIN = 24;
+/**
+ * Uniform opens with a margin, so that there is a box to see. Per side opens
+ * with NO_CROP while this very object is still the margins: "setting only
+ * Bottom leaves the other three edges alone", says the FAQ.
+ */
+const START: CropMargins = { top: 24, right: 24, bottom: 24, left: 24 };
+
 /**
  * An edge's most until the page sizes are read, a moment after the file
  * opens. From then on each edge's most is the page's own (`edgeLimits`):
@@ -236,12 +243,7 @@ function MarginField({
 }
 
 function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
-  const [margins, setMargins] = useState<CropMargins>({
-    top: START_MARGIN,
-    right: START_MARGIN,
-    bottom: START_MARGIN,
-    left: START_MARGIN,
-  });
+  const [margins, setMargins] = useState<CropMargins>(START);
   const [mode, setMode] = useState<CropMode>("uniform");
   const [unit, setUnit] = useState<LengthUnit>("pt");
   const [scope, setScope] = useState<CropScope>("all");
@@ -502,12 +504,14 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
     );
   }
 
+  const noEdgeSet =
+    mode !== "auto" &&
+    isEmptyMargins(margins) &&
+    !ownPages.some((i) => !isEmptyMargins(own[i]!));
   const runDisabled =
     mode === "auto"
       ? !plan || autoCroppable(undefined) === 0
-      : (isEmptyMargins(margins) &&
-          !ownPages.some((i) => !isEmptyMargins(own[i]!))) ||
-        misfit !== null;
+      : noEdgeSet || misfit !== null;
 
   return (
     <div className="flex flex-col gap-5">
@@ -528,6 +532,8 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
               value={mode}
               onChange={(value) => {
                 setMode(value);
+                if (value === "per-side" && Object.keys(own).length === 0)
+                  setMargins((m) => (m === START ? NO_CROP : m));
                 // "All sides" shows one value, so Uniform must crop with
                 // exactly that value on every edge — never with per-side
                 // values the person can no longer see. Pinned by
@@ -547,14 +553,18 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
                     ),
                   );
                   setMargins((m) =>
-                    m.right === m.top && m.bottom === m.top && m.left === m.top
-                      ? m
-                      : {
-                          top: m.top,
-                          right: m.top,
-                          bottom: m.top,
-                          left: m.top,
-                        },
+                    m === NO_CROP
+                      ? START
+                      : m.right === m.top &&
+                          m.bottom === m.top &&
+                          m.left === m.top
+                        ? m
+                        : {
+                            top: m.top,
+                            right: m.top,
+                            bottom: m.top,
+                            left: m.top,
+                          },
                   );
                 }
               }}
@@ -793,15 +803,24 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
 
       <RunBar>
         <div className="flex justify-end">
-          <RunButton
-            onClick={onRun}
-            busy={busy}
-            disabled={runDisabled}
-            busyLabel="Cropping…"
+          <RunReason
+            reason={
+              noEdgeSet ? "Set a margin on at least one edge first." : null
+            }
           >
-            <Crop className="size-4" aria-hidden />
-            Crop PDF
-          </RunButton>
+            {(describedBy) => (
+              <RunButton
+                onClick={onRun}
+                busy={busy}
+                describedBy={describedBy}
+                disabled={runDisabled}
+                busyLabel="Cropping…"
+              >
+                <Crop className="size-4" aria-hidden />
+                Crop PDF
+              </RunButton>
+            )}
+          </RunReason>
         </div>
       </RunBar>
     </div>
