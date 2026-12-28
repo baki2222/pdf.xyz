@@ -172,7 +172,7 @@ const content: ToolContent = {
     },
     {
       q: "What happens to links, form fields and comments?",
-      a: "Anything set to print is drawn onto the booklet as it prints, so a filled form or a stamp looks the same on paper; a comment or stamp set to show on screen only is left off, as printing the original would leave it. They stop being interactive: a link does not open and a field cannot be edited. A value that has no drawing of its own and cannot be drawn here is named on the result. Keep the original for anything that has to stay clickable.",
+      a: "A filled form, a stamp or a comment set to print looks the same in the booklet as on paper; one set to show on screen only is left off, as printing the original would leave it. They stop being interactive: a link does not open and a field cannot be edited. The result names what is missing: a form value that cannot be drawn here, and a comment the file holds no drawing of, such as a highlight that the app left for the reader to draw. Keep the original for anything that has to stay clickable.",
     },
   ],
 

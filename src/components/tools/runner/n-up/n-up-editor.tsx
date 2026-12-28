@@ -34,6 +34,7 @@ import { FileHeader } from "../single-pdf-runner";
 import { CheckboxField, PrivacyLine } from "../stamp-controls";
 import type { LoadedPdf } from "../use-single-pdf";
 import { NUpDiagram } from "./n-up-diagram";
+import { undrawnMarksNote } from "./undrawn-marks";
 
 /*
  * Multiple Pages per Sheet's editor, mounted by `n-up-runner.tsx` on its
@@ -78,6 +79,7 @@ export function NUpEditor({
   };
 
   if (result) {
+    const marksNote = undrawnMarksNote(result.undrawnMarks, "on the sheets");
     const name = nUpOutputName(pdf.file.name, options.perSheet);
     return (
       <ResultPanel
@@ -98,6 +100,11 @@ export function NUpEditor({
               Not on the sheets: the value of {result.undrawnFields.join(", ")}.
               The file holds no drawing of it and it could not be drawn here, so
               keep the original to show it.
+            </p>
+          )}
+          {marksNote && (
+            <p role="status" className="max-w-2xl text-sm">
+              {marksNote}
             </p>
           )}
           <button

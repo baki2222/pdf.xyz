@@ -83,7 +83,7 @@ const content: ToolContent = {
     },
     {
       q: "What happens to links, form fields and comments?",
-      a: "Anything set to print is drawn onto the sheet as it prints (a comment or stamp set to show on screen only is left off, as printing the original would leave it), so a filled form or a stamp looks the same on paper, including a value filled in by a tool that left the drawing to the viewer (a value that has no drawing of its own and cannot be drawn here, such as Bengali in a form whose font lacks it, is named on the result instead), but they stop being interactive: a link on a sheet does not open and a field cannot be edited. Keep the original for anything that has to stay clickable.",
+      a: "A filled form, a stamp or a comment set to print is drawn onto the sheet as it prints; one set to show on screen only is left off, as printing the original would leave it. A form value stored without a drawing is drawn here when its font has the letters. A comment stored without one, such as a highlight that the app left for the reader to draw, is not. The result says which values and comments were left off this way. Nothing stays interactive: a link on a sheet does not open and a field cannot be edited. Keep the original for anything that has to stay clickable.",
     },
     {
       // Pinned by src/lib/pdf/n-up-structure.test.ts (audit n-up-pdf#5): the

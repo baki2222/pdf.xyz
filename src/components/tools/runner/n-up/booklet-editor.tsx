@@ -41,6 +41,7 @@ import { RunBar } from "../run-bar";
 import { FileHeader } from "../single-pdf-runner";
 import { PrivacyLine } from "../stamp-controls";
 import type { LoadedPdf } from "../use-single-pdf";
+import { undrawnMarksNote } from "./undrawn-marks";
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -169,6 +170,7 @@ export function BookletEditor({
   };
 
   if (result) {
+    const marksNote = undrawnMarksNote(result.undrawnMarks, "in the booklet");
     const name = bookletOutputName(pdf.file.name);
     return (
       <ResultPanel
@@ -195,6 +197,11 @@ export function BookletEditor({
               Not in the booklet: the value of {result.undrawnFields.join(", ")}
               . The file holds no drawing of it and it could not be drawn here,
               so keep the original to show it.
+            </p>
+          )}
+          {marksNote && (
+            <p role="status" className="max-w-2xl text-sm">
+              {marksNote}
             </p>
           )}
           <button

@@ -815,15 +815,20 @@ function annotationPainted(flags: number, mode: "view" | "print"): boolean {
  * a print-only stamp (F = NoView|Print) never reached the printed booklet and
  * a screen-only one (F = 0) was baked into the content and printed
  * (`sheet-embed-output.test.ts`).
+ *
+ * Returns the kind (`/Subtype`) of each comment it left out because the file
+ * holds no drawing of it: those a reader draws itself. Links and pop-ups show
+ * nothing, and a form field's value is `drawFieldValues`' to report.
  */
 export function bakeAnnotationAppearances(
   lib: PdfLibModule,
   page: PDFPage,
   mode: "view" | "print" = "view",
-): void {
+): string[] {
   const { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef, PDFStream } = lib;
+  const undrawn: string[] = [];
   const annots = page.node.Annots();
-  if (!annots) return;
+  if (!annots) return undrawn;
   const context = page.doc.context;
   const num = (value: unknown) =>
     value instanceof PDFNumber ? value.asNumber() : undefined;
@@ -848,11 +853,20 @@ export function bakeAnnotationAppearances(
   for (let i = 0; i < annots.size(); i += 1) {
     const annot = annots.lookup(i);
     if (!(annot instanceof PDFDict)) continue;
-    if (annot.lookup(PDFName.of("Subtype")) === PDFName.of("Popup")) continue;
+    const subtype = annot.lookup(PDFName.of("Subtype"));
+    if (subtype === PDFName.of("Popup")) continue;
     const flags = num(annot.lookup(PDFName.of("F"))) ?? 0;
     if (!annotationPainted(flags, mode)) continue;
     const ap = annot.lookup(PDFName.of("AP"));
-    if (!(ap instanceof PDFDict)) continue;
+    if (!(ap instanceof PDFDict)) {
+      if (
+        subtype instanceof PDFName &&
+        subtype !== PDFName.of("Link") &&
+        subtype !== PDFName.of("Widget")
+      )
+        undrawn.push(subtype.decodeText());
+      continue;
+    }
     let raw: unknown = ap.get(PDFName.of("N"));
     const resolved = raw instanceof PDFRef ? context.lookup(raw) : raw;
     if (resolved instanceof PDFDict) {
@@ -904,6 +918,7 @@ export function bakeAnnotationAppearances(
       lib.popGraphicsState(),
     );
   }
+  return undrawn;
 }
 
 /**
