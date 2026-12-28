@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PDFDocument, rgb } from "pdf-lib";
 import { readEditorDocument } from "../editor-export";
 import { fillableFileField } from "./fields";
-import { editorPdfjs, openEditorPdf } from "./page-render";
+import { openEditorPdf } from "./page-render";
 
 /**
  * A form that already has answers, opened in Edit PDF (found by using it,
@@ -17,6 +17,8 @@ import { editorPdfjs, openEditorPdf } from "./page-render";
  * What a field stores as its look is a green box here, and the page's own
  * ground under it is blue: no letters, so no font of the machine is needed.
  */
+
+vi.mock("pdfjs-dist", async () => import("pdfjs-dist/legacy/build/pdf.mjs"));
 
 const requireHere = createRequire(import.meta.url);
 const napi = createRequire(requireHere.resolve("pdfjs-dist/package.json"))(
@@ -73,28 +75,21 @@ afterEach(() => vi.unstubAllGlobals());
 describe("the page's picture and the fields that are controls", () => {
   async function drawn(live: (bytes: Uint8Array) => Promise<string[]>) {
     const bytes = await form();
-    const real = editorPdfjs.load;
-    editorPdfjs.load = (() =>
-      import("pdfjs-dist/legacy/build/pdf.mjs")) as unknown as typeof real;
-    try {
-      const doc = await openEditorPdf(bytes);
-      const ids = await live(bytes);
-      const canvas = await doc.render(0, 1, 1, undefined, 0, ids);
-      const ctx = canvas!.getContext("2d")!;
-      const out = Object.fromEntries(
-        Object.entries(PLACES).map(([name, y]) => {
-          // Beside the letters and the ticks: the ground of the box, or of the
-          // round button in the middle of it.
-          const x = name === "size" ? 72 : 117;
-          const [r, g, b] = ctx.getImageData(x, y - 7, 1, 1).data;
-          return [name, `${r},${g},${b}`];
-        }),
-      );
-      await doc.destroy();
-      return { out, ids };
-    } finally {
-      editorPdfjs.load = real;
-    }
+    const doc = await openEditorPdf(bytes);
+    const ids = await live(bytes);
+    const canvas = await doc.render(0, 1, 1, undefined, 0, ids);
+    const ctx = canvas!.getContext("2d")!;
+    const out = Object.fromEntries(
+      Object.entries(PLACES).map(([name, y]) => {
+        // Beside the letters and the ticks: the ground of the box, or of the
+        // round button in the middle of it.
+        const x = name === "size" ? 72 : 117;
+        const [r, g, b] = ctx.getImageData(x, y - 7, 1, 1).data;
+        return [name, `${r},${g},${b}`];
+      }),
+    );
+    await doc.destroy();
+    return { out, ids };
   }
   const FIELD = "0,255,0";
   const PAGE = "0,0,255";

@@ -287,29 +287,33 @@ export function OverNotice({
   onShow: (edit: TextEditObject) => void;
 }) {
   const [next, setNext] = useState(0);
+  // The status is inside a box of its own: the editor's one status line is its
+  // direct child, and the specs find it by that.
   return (
-    <div role="status">
-      {all.length > 0 && (
-        <p
-          data-lines-over={all.length}
-          className="border-line bg-panel rounded-panel text-fg border px-3.5 py-2 text-xs"
-        >
-          {(["words", "page", "box"] as const).map((kind) => {
-            const n = all.filter((o) => o.over === kind).length;
-            return n > 0 && `${MANY[kind](n)} `;
-          })}
-          <button
-            type="button"
-            onClick={() => {
-              onShow(all[next % all.length]!.edit);
-              setNext((next + 1) % all.length);
-            }}
-            className="tap-y font-semibold underline underline-offset-2"
+    <div>
+      <div role="status">
+        {all.length > 0 && (
+          <p
+            data-lines-over={all.length}
+            className="border-line bg-panel rounded-panel text-fg border px-3.5 py-2 text-xs"
           >
-            {all.length === 1 ? "Show it" : "Show the next one"}
-          </button>
-        </p>
-      )}
+            {(["words", "page", "box"] as const).map((kind) => {
+              const n = all.filter((o) => o.over === kind).length;
+              return n > 0 && `${MANY[kind](n)} `;
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                onShow(all[next % all.length]!.edit);
+                setNext((next + 1) % all.length);
+              }}
+              className="tap-y font-semibold underline underline-offset-2"
+            >
+              {all.length === 1 ? "Show it" : "Show the next one"}
+            </button>
+          </p>
+        )}
+      </div>
     </div>
   );
 }
