@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+// @native-canvas
 /**
  * Audit fill-forms#8: required fields carried only a red "*", and Fill form
  * went ahead with them empty; afterwards the result said "N values couldn't
@@ -95,11 +96,12 @@ describe("required fields and fields not applied (audit fill-forms#8)", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^fill form$/i }));
     const warning = await screen.findByRole("alert");
-    expect(warning.textContent).toContain("applicant.surname");
-    expect(warning.textContent).toContain("applicant.dob");
+    // By what the rows are called: until 2026-12-28 (finding forms-3) both
+    // were the stored names, "applicant.surname" and "applicant.dob".
+    expect(warning.textContent).toContain("are empty: surname, dob. Fill");
     // The checked required checkbox and the optional field are not named.
-    expect(warning.textContent).not.toContain("applicant.agree");
-    expect(warning.textContent).not.toContain("applicant.notes");
+    expect(warning.textContent).not.toContain("agree");
+    expect(warning.textContent).not.toContain("notes");
     // Nothing ran yet.
     expect(screen.queryByText(/Download filled PDF/)).toBeNull();
 
@@ -157,7 +159,8 @@ describe("required fields and fields not applied (audit fill-forms#8)", () => {
     const list = screen.getByRole("list", { name: /couldn.t be applied/ });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(1);
-    expect(items[0]!.textContent).toContain("applicant.notes");
+    // WAS "applicant.notes", the stored name (finding forms-3, 2026-12-28).
+    expect(items[0]!.textContent).toMatch(/^notes: /);
     expect(items[0]!.textContent).toMatch(/Arabic/);
   });
 

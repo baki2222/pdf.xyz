@@ -73,9 +73,9 @@ test("required fields are named before filling; refused values are listed by nam
 
   const alert = page.getByRole("alert").filter({ hasText: "required" });
   await expect(alert).toBeVisible();
-  await expect(alert).toContainText(FIELDS.surname);
-  await expect(alert).toContainText(FIELDS.dob);
-  await expect(alert).not.toContainText(FIELDS.name);
+  // By what the rows are called. WAS the stored names, "applicant.surname"
+  // and "applicant.dob" (finding forms-3, 2026-12-28).
+  await expect(alert).toContainText("are empty: surname, dob. Fill");
   // Nothing has run yet.
   await expect(
     page.getByRole("button", { name: "Download filled PDF" }),
@@ -87,7 +87,7 @@ test("required fields are named before filling; refused values are listed by nam
 
   const list = page.getByRole("list", { name: /couldn.t be applied/ });
   await expect(list.getByRole("listitem")).toHaveCount(1);
-  await expect(list.getByRole("listitem")).toContainText(FIELDS.notes);
+  await expect(list.getByRole("listitem")).toContainText("notes: ");
   await expect(list.getByRole("listitem")).toContainText("Arabic");
 
   const saved = page.waitForEvent("download");

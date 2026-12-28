@@ -8,8 +8,10 @@ import { FONT_PACKS, UNSUPPORTED_SCRIPTS } from "@/lib/pdf/font-packs";
  * Every behavioral claim below was read from the code:
  *  - runner: src/components/tools/runner/fill-forms-runner.tsx — dropzone
  *    ("Drop your PDF here, or browse", runner-kit Dropzone), "Reading form
- *    fields…", the "Form fields" list (field.name — the AcroForm name, not a
- *    printed label — plus widget label, "N fillable · M unsupported", required
+ *    fields…", the "Form fields" list (each row by `rowLabels`,
+ *    src/lib/pdf/field-labels.ts: the field's own /TU words, else the words
+ *    printed beside its box, else the last part of the stored name; SUPERSEDED
+ *    2026-12-28, finding forms-3: it was the stored name; plus widget label, "N fillable · M unsupported", required
  *    "*", "Read-only" badge), per-type controls (text/textarea with a counter
  *    and an HTML maxLength when the field has a max length, editable dropdown
  *    = type-or-choose, multi-select = checkboxes, "Clear selection" on radio
@@ -160,7 +162,7 @@ const content: ToolContent = {
     },
     {
       title: "Fill in the Form fields list",
-      body: "Each field is listed under the name stored in the PDF, which need not match the label printed beside the box, with its type and an asterisk if required. If you press Fill form with a required field empty, the page names each one first, and Fill anyway goes ahead. Type into text fields, tick checkboxes, and choose from radio groups, dropdowns and lists. Read-only fields show their value but stay unchanged.",
+      body: "Each field is listed under the description the form gives it, or else the words printed beside its box, with its type and an asterisk if required. Where neither is found, the row shows the name stored in the PDF or the last part of it. The page is drawn next to the list: the box of the row you are in is marked, and pressing a box takes you to its row. If you press Fill form with a required field empty, the page names each one first, and Fill anyway goes ahead. Type into text fields, tick checkboxes, and choose from radio groups, dropdowns and lists. Read-only fields show their value but stay unchanged.",
     },
     {
       title: "Decide whether to flatten",
@@ -191,7 +193,7 @@ const content: ToolContent = {
     },
     {
       q: "Some values “couldn't be applied” — what happened?",
-      a: "Every value is checked again as it is written. Because the text boxes stop at a field's character limit, this usually comes from what the file already held: a stored answer longer than the limit, or a stored choice that is not among the field's options. Those fields keep their previous value and the rest are still filled. The note lists each one by its field name, with the reason, such as a choice that is not an option or text in a script that cannot be drawn.",
+      a: "Every value is checked again as it is written. Because the text boxes stop at a field's character limit, this usually comes from what the file already held: a stored answer longer than the limit, or a stored choice that is not among the field's options. Those fields keep their previous value and the rest are still filled. The note lists each one by the name on its row, with the reason, such as a choice that is not an option or text in a script that cannot be drawn.",
     },
     {
       q: "Does the form leave my computer, and what about a locked PDF?",

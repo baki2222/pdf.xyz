@@ -1166,8 +1166,10 @@ export const RUNNER_MID_RUN_FETCHES: Readonly<
   // face (review finding 3, 2026-11-29).
   redact: ["image-decoder", "character-map", "drawing-font"],
   // A value outside the Western alphabet is drawn with a downloaded face
-  // (audit fill-forms#6, 2026-11-22).
-  "fill-forms": ["drawing-font"],
+  // (audit fill-forms#6, 2026-11-22). The page beside the rows is drawn
+  // through pdf.js, and the words printed beside each box are read with it
+  // (finding forms-3, 2026-12-28).
+  "fill-forms": ["image-decoder", "character-map", "drawing-font"],
   // The page preview draws the selected card's page through pdf.js
   // (backlog #17, 2026-11-17): an image decoder or a character map when a
   // page needs one. A resized existing field whose answer is outside the
