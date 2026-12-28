@@ -9,6 +9,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { resetAnnouncer } from "@/components/a11y/live-region";
 import { getToolContent } from "@/lib/tools/content";
 import { redactPage } from "@/tests/redact-page";
+import { withAppRouter } from "@/tests/app-router";
 import { RedactEditor, redactRunnerDeps } from "./redact-runner";
 
 const realRedact = redactRunnerDeps.redact;
@@ -53,16 +54,18 @@ async function open(names: string) {
     }),
   });
   render(
-    <RedactEditor
-      pdf={{
-        file: new File([new Uint8Array(bytes)], "a.pdf"),
-        bytes,
-        pageCount: 1,
-        rotations: [0],
-        digitalSignatures: 0,
-      }}
-      onReset={() => {}}
-    />,
+    withAppRouter(
+      <RedactEditor
+        pdf={{
+          file: new File([new Uint8Array(bytes)], "a.pdf"),
+          bytes,
+          pageCount: 1,
+          rotations: [0],
+          digitalSignatures: 0,
+        }}
+        onReset={() => {}}
+      />,
+    ),
   );
   await screen.findByText(/^Page 1 is 400 × 100 pt$/);
 }
