@@ -25,8 +25,11 @@ import { FONT_PACKS, UNSUPPORTED_SCRIPTS } from "@/lib/pdf/font-packs";
  *    (role alert, names each field, "Fill anyway"),
  *    and the two empty states ("No form fields detected" when hasFields is
  *    false / "No fillable form fields here" when every field is unsupported);
- *  - initialValues sends EVERY editable fillable field, pre-loaded or not, so
- *    appliedCount counts unchanged fields too, and every one is re-set;
+ *  - only the answers that differ from what the PDF held are sent
+ *    (changedValues), so appliedCount counts the fields that were changed and
+ *    nothing else is re-set; with none sent the summary says "No answers
+ *    changed" (SUPERSEDED: until audit #15, 2026-11-06, every editable field
+ *    was sent; the copy still said so until 2026-12-28, finding forms-6);
  *  - engine: src/lib/pdf/forms.ts — fills EXISTING AcroForm fields only, push
  *    buttons and signature fields are "unsupported" and untouched by filling,
  *    read-only fields are never written, flatten is best-effort and falls back
@@ -69,8 +72,9 @@ import { FONT_PACKS, UNSUPPORTED_SCRIPTS } from "@/lib/pdf/font-packs";
  *    (showCharacters — its cut-off is a bare literal, so no number is stated),
  *    with no substitution;
  *  - Sign PDF (src/lib/pdf/signature.ts, sign-runner.tsx): Draw / Type /
- *    Upload; "Placement" = a Position grid (StampPosition), Page, Size and
- *    Margin — it does not target a form's signature field; the runner's own
+ *    Upload, then a click on the page places it and a drag moves it
+ *    (SUPERSEDED 2026-12-28, finding forms-6: this and the use case named the
+ *    old position grid); it does not target a form's signature field; its own
  *    notice says it is a visual signature, not a certificate one; a typed
  *    signature goes through embedDrawingFont, whose SUPPORTED_SCRIPTS include
  *    Cyrillic, Greek, Bengali and Han, and whose UNSUPPORTED_SCRIPTS include
@@ -143,7 +147,7 @@ const content: ToolContent = {
     },
     {
       title: "Correcting a form someone already started",
-      body: "Answers already in the file appear in the controls, so you can fix one wrong date or missed checkbox; every other editable field is written back with the value it already had.",
+      body: "Answers already in the file appear in the controls, so you can fix one wrong date or missed checkbox; every other answer stays as it was.",
     },
     {
       title: "Locking answers before you send",
@@ -151,7 +155,7 @@ const content: ToolContent = {
     },
     {
       title: "Fill first, sign second",
-      body: "Complete the fields here, then open the download in Sign PDF to add a drawn, typed or uploaded signature. Sign PDF places it by a position grid, page, size and margin rather than inside the form's own signature box, and it is a visual mark, not a certificate-based signature.",
+      body: "Complete the fields here, then open the download in Sign PDF to add a drawn, typed or uploaded signature. In Sign PDF you click where the signature goes and drag it into place; it does not go into the form's own signature box, and it is a visual mark, not a certificate-based signature.",
     },
   ],
 
@@ -170,7 +174,7 @@ const content: ToolContent = {
     },
     {
       title: "Fill form and download",
-      body: "Press Fill form. The Form filled summary counts every editable field written, including ones you left as they were, and adds flattened to static content only when flattening worked. Download filled PDF saves a copy named after your original, with -filled before .pdf.",
+      body: "Press Fill form. The Form filled summary counts the fields you changed, or says No answers changed, and adds flattened to static content only when flattening worked. Download filled PDF saves a copy named after your original, with -filled before .pdf.",
     },
   ],
 

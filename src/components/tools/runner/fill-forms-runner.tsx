@@ -434,8 +434,9 @@ function FieldsEditor({
         title={flattenFailed ? "Form filled — not flattened" : "Form filled"}
         summary={
           <>
-            {result.appliedCount} field{result.appliedCount === 1 ? "" : "s"}{" "}
-            filled
+            {result.outcomes.length === 0
+              ? "No answers changed"
+              : `${result.appliedCount} field${result.appliedCount === 1 ? "" : "s"} filled`}
             {result.flattened ? " · flattened to static content" : ""}
             {restricted ? " · author's protection kept" : ""}
             {flattenFailed && (

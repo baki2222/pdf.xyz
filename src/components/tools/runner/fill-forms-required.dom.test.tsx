@@ -164,6 +164,36 @@ describe("required fields and fields not applied (audit fill-forms#8)", () => {
     expect(items[0]!.textContent).toMatch(/Arabic/);
   });
 
+  it("says how many answers were changed, and that none were (finding forms-6)", async () => {
+    // Until 2026-12-28 a run with nothing typed ended in "0 fields filled",
+    // which read as a failure.
+    const summary = async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^fill form$/i }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Fill anyway" }),
+      );
+      await screen.findByRole(
+        "button",
+        { name: /Download filled PDF/ },
+        { timeout: 30_000 },
+      );
+      return document.body.textContent;
+    };
+    await open(await requiredForm());
+    const none = await summary();
+    expect(none).toContain("No answers changed");
+    expect(none).not.toContain("0 fields filled");
+    cleanup();
+
+    await open(await requiredForm());
+    fireEvent.change(inputFor("applicant.surname"), {
+      target: { value: "Lovelace" },
+    });
+    const one = await summary();
+    expect(one).toContain("1 field filled");
+    expect(one).not.toContain("No answers changed");
+  });
+
   it("emptyRequiredFields: every kind's empty, and nothing else", () => {
     const base = { widgetLabel: "", readOnly: false, required: true };
     const fields = [
