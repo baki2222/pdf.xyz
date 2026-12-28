@@ -1,5 +1,5 @@
 /** Which way the text of a Word file runs (2026-12-27). */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   alignIn,
   arabicLanguage,
@@ -67,6 +67,36 @@ describe("runsBySide", () => {
     expect(marked("Due عقد 1/2/2027 عقد now", false, LEFT)).toBe(
       "Due ‹عقد ›1/2/2027‹ عقد› now",
     );
+  });
+
+  it("looks a paragraph of many runs over once, not for each run", () => {
+    const read = (runs: number) => {
+      const all = Array.from({ length: runs }, (_, i) => ({
+        text: i % 2 ? "-" : "1",
+        style: null,
+        way: i % 2 ? ("right" as const) : ("left" as const),
+      }));
+      let letters = 0;
+      const { test } = RegExp.prototype;
+      const spy = vi
+        .spyOn(RegExp.prototype, "test")
+        .mockImplementation(function (this: RegExp, text: string) {
+          letters += text.length;
+          return test.call(this, text);
+        });
+      const out = runsBySide(
+        [...all, { text: " שלום", style: null }],
+        true,
+        RIGHT,
+      );
+      spy.mockRestore();
+      // HEALTH: the runs of signs have the paragraph's language.
+      expect(out[1]).toMatchObject({ text: "-", language: "he-IL" });
+      return letters;
+    };
+    const small = read(200);
+    expect(small).toBeGreaterThan(200);
+    expect(read(2000)).toBeLessThan(12 * small);
   });
 
   it("keeps the text and each part's style, whatever the parts", () => {

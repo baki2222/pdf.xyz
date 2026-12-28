@@ -130,21 +130,29 @@ export function numberRuns(
 /** Word's "no language": numbers are then drawn as in a text without letters. */
 const NO_LANGUAGE = "x-none";
 
+/** The language that the letters of `text` show, and null without any. */
+function lettersLanguage(
+  text: string,
+  page: PageReading,
+): string | undefined | null {
+  if (ARABIC.test(text)) return page.arabic;
+  if (HEBREW.test(text)) return "he-IL";
+  return HAS_RIGHT.test(text) ? undefined : null;
+}
+
 /**
- * The language of a run from the right in `paragraph`. A run of digits has its
- * paragraph's, for Word draws signs between digits by it: "03-1234567" is
+ * The language of a run from the right in a paragraph that shows `paragraph`
+ * (it can have thousands of runs). A run of digits has its paragraph's, for Word draws signs between digits by it: "03-1234567" is
  * "1234567-03" in Arabic text and not in Hebrew, nor in a cell of its own.
  * Without a language Word takes Arabic.
  */
 function languageOf(
   text: string,
-  paragraph: string,
+  paragraph: string | undefined | null,
   page: PageReading,
 ): string | undefined {
-  const letters = HAS_RIGHT.test(text) ? text : paragraph;
-  if (ARABIC.test(letters)) return page.arabic;
-  if (HEBREW.test(letters)) return "he-IL";
-  return HAS_RIGHT.test(letters) ? undefined : NO_LANGUAGE;
+  const own = HAS_RIGHT.test(text) ? lettersLanguage(text, page) : paragraph;
+  return own === null ? NO_LANGUAGE : own;
 }
 
 /**
@@ -158,6 +166,7 @@ export function runsBySide(
 ): DocxStyledRun[] {
   const paragraph = runs.map((r) => r.text).join("");
   const parts = rightParts(paragraph, fromRight);
+  const shown = lettersLanguage(paragraph, page);
   const out: DocxStyledRun[] = [];
   let start = 0;
   let k = 0;
@@ -171,7 +180,7 @@ export function runsBySide(
       const right = from <= at && !(fromRight && run.way === "left");
       const next = Math.min(end, from <= at ? to : from);
       const text = run.text.slice(at - start, next - start);
-      const language = right ? languageOf(text, paragraph, page) : undefined;
+      const language = right ? languageOf(text, shown, page) : undefined;
       out.push({
         ...run,
         text,
