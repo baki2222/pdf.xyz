@@ -94,7 +94,13 @@ const sentences = (texts: readonly string[]) =>
   texts.flatMap((t) => t.split(/(?<=[.!?])\s+/));
 
 /** One page of lines, laid out as `extractPdfLines` reports them. */
-type Line = { text: string; y: number; size?: number; x?: number };
+type Line = {
+  text: string;
+  y: number;
+  size?: number;
+  x?: number;
+  right?: number;
+};
 function pdf(lines: Line[]): ExtractedPdfLines {
   const text = lines.map((l) => l.text).join("\n");
   return {
@@ -107,6 +113,7 @@ function pdf(lines: Line[]): ExtractedPdfLines {
         lines: lines.map((l) => ({
           text: l.text,
           x: l.x ?? 72,
+          right: l.right,
           y: l.y,
           size: l.size ?? 11,
           fontName: null,
@@ -178,6 +185,10 @@ describe("pdf-to-markdown: the page describes the structure the converter builds
     // line becomes one.
     "PDF to Markdown joins those lines into paragraphs, turns larger or bold lines into headings, splits out list lines and adds the title and page headings.",
     "Both read the same text in your browser. PDF to Markdown joins lines into paragraphs, turns larger or bold lines into headings, keeps list lines apart and adds the title and page headings.",
+    // Until 2026-12-28 (sweep, reading-2): a line that stops with room to
+    // spare for the next word ends its paragraph.
+    'Bullets drawn as small shapes rather than stored as characters leave nothing to read, so those lines can run into the paragraph, while a line such as "2023. Revenue grew" that follows a finished sentence is split out as if it were numbered.',
+    "A page with no wrapped line gives no spacing to measure and can arrive as one paragraph.",
   ];
   const BANNED: RegExp[] = [
     // Every line break, not only a wrap, said to become a space.
@@ -205,6 +216,9 @@ describe("pdf-to-markdown: the page describes the structure the converter builds
     /\b(?:(?:larger|bigger) or bold|bold) (?:lines?|text|type) (?:into|becomes?) headings?\b/i,
     // A glyph bullet said to merge into the paragraph.
     new RegExp(`${GLYPHS}[^.]*\\bmerge`),
+    // Every line of a drawn list, or of a page of short lines, said to join.
+    /\bdrawn as\b[^.]*\brun into the paragraph\b/i,
+    /\bno wrapped line\b[^.]*\bone paragraph\b/i,
     // A list of markers that stops at the ASCII ones.
     new RegExp(`\\((?=[^)]*-, \\*)(?![^)]*${GLYPHS})[^)]*\\)`),
   ];
@@ -380,6 +394,33 @@ describe("pdf-to-markdown: the page describes the structure the converter builds
     expect(after(PITCH * PARAGRAPH_GAP_RATIO * 0.95)).toMatch(
       /ends it\. Next line here\./,
     );
+  });
+
+  it("the short-line claims hold in the converter (sweep reading-2)", () => {
+    const text = served(SLUGS[0]!).join(" ");
+    const after = (lines: string[], wide = true) =>
+      md([
+        ...(wide ? BODY.map((l) => ({ ...l, right: 330 })) : []),
+        ...lines.map((line, i) => ({
+          text: line,
+          y: 640 - i * PITCH,
+          right: 72 + line.length * 5,
+        })),
+      ]);
+    expect(text).toContain("stopped with room to spare for the next word");
+    expect(text).toContain("the lines of an address, a signature or a verse");
+    const address = ["Lake House", "12 Shore Road", "Port Ellen"];
+    expect(after(address)).toContain(address.join("\n\n"));
+    expect(text).toContain("Their short lines stay apart, each on its own");
+    const list = ["a rain coat", "strong shoes", "sun cream"];
+    expect(after(list)).toContain(list.join("\n\n"));
+    expect(after(list)).not.toMatch(/^- /m);
+    expect(text).toContain("dots before its page numbers");
+    const toc = ["The war ......... 3", "the railway ..... 11"];
+    expect(after(toc, false)).toContain(toc.join("\n\n"));
+    // The limits, said on the page too.
+    expect(text).toContain("nothing on the page shows how wide the column is");
+    expect(after(address, false)).toContain(address.join(" "));
   });
 
   it("the page names the link schemes the reader keeps, and each is kept (audit pdf-to-markdown#3)", () => {

@@ -10,6 +10,12 @@ import {
   wholeLineBold,
   type FontStyle,
 } from "./pdf-to-markdown-emphasis";
+import {
+  columnsOf,
+  endedByHand,
+  endsInLeaders,
+  type EndedLine,
+} from "./pdf-to-markdown-lines";
 
 /**
  * A page to convert. `lines` is the visual-line geometry `extractPdfLines`
@@ -631,6 +637,8 @@ interface GeoLine {
   x: number;
   /** Its left edge on the page, when that is somewhere else. */
   left?: number;
+  /** Its right edge, on a page that reads from the left. */
+  right?: number;
   y: number;
   size: number;
 }
@@ -689,7 +697,9 @@ function geoLines(
       }
     }
     const { y, size, left } = line;
-    out.push({ text, marked, bold, x: line.start ?? line.x, left, y, size });
+    const right = left === undefined ? line.right : undefined;
+    const x = line.start ?? line.x;
+    out.push({ text, marked, bold, x, left, right, y, size });
   }
   return out;
 }
@@ -823,7 +833,8 @@ function blocksFromGeometry(
   lines: GeoLine[],
   bodySize: number,
   /** Blocks to place before `lines[index]` (or at the end), ending the open one. */
-  inserts: ReadonlyMap<number, Block[]> = new Map(),
+  inserts: ReadonlyMap<number, Block[]>,
+  columnElsewhere: (line: EndedLine) => number,
 ): Block[] {
   // The page's line pitch, from the steps between consecutive body-size
   // lines (see `linePitch`). Steps under half a line are super/subscript
@@ -878,6 +889,12 @@ function blocksFromGeometry(
     }
   }
   const wrapChars = longest * 0.6;
+
+  const isNext = (i: number) => {
+    const step = lines[i - 1]!.y - lines[i]!.y;
+    return step > 0 && step <= pitch * PARAGRAPH_GAP_RATIO && !inserts.has(i);
+  };
+  const ended = endedByHand(lines, isNext, columnElsewhere);
 
   const blocks: Block[] = [];
   // The open block and the line that opened it.
@@ -986,7 +1003,8 @@ function blocksFromGeometry(
     } else {
       let continues =
         current !== null && !gapBreak && current.block.kind !== "heading";
-      if (continues && current?.block.kind === "item") {
+      if (continues && prev && endsInLeaders(prev.text)) continues = false;
+      else if (continues && current?.block.kind === "item") {
         // A wrapped list item hangs to the right of its bullet; a line back at
         // the bullet's own x is the paragraph after the list.
         continues = line.x > current.anchor.x + line.size * 0.3;
@@ -1001,6 +1019,7 @@ function blocksFromGeometry(
         ) {
           continues = false;
         }
+        if (ended[index]) continues = false;
       }
       if (continues && current) {
         current.block.lines.push(line.marked);
@@ -1240,6 +1259,7 @@ export function readDocumentBlocks(
   const bodySize = bodySizeOf(
     geometry.filter((lines): lines is GeoLine[] => lines !== null),
   );
+  const columnElsewhere = columnsOf(geometry.flatMap((lines) => lines ?? []));
   let tableCount = 0;
   const pages = extracted.pages.map((page, index) => {
     const lines = geometry[index];
@@ -1252,7 +1272,12 @@ export function readDocumentBlocks(
     tableCount += tables.placed;
     return {
       pageNumber: page.pageNumber,
-      blocks: blocksFromGeometry(tables.lines, bodySize, tables.inserts),
+      blocks: blocksFromGeometry(
+        tables.lines,
+        bodySize,
+        tables.inserts,
+        columnElsewhere,
+      ),
     };
   });
   const headingSizes = [

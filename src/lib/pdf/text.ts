@@ -85,6 +85,8 @@ export interface TextLine {
    */
   left?: number;
   start?: number;
+  /** Where its last glyph ends, when every item of it has a width. */
+  right?: number;
 }
 
 /** An extracted page that also keeps its visual lines (see `extractPdfLines`). */
@@ -310,6 +312,10 @@ function runLines(items: TextItemLike[], withRuns = false): TextLine[] {
       }
       if (item.place)
         current.left = Math.min(current.left ?? Infinity, item.place.left);
+      const e = finiteNumber(transform[4]);
+      const width = finiteNumber(item.width);
+      if (e !== null && width !== null && width > 0)
+        current.right = Math.max(current.right ?? -Infinity, e + width);
       const size = itemSize(item);
       if (size !== null && (current.size === null || size > current.size)) {
         current.size = size;
