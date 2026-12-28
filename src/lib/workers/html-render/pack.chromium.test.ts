@@ -228,7 +228,7 @@ describe.skipIf(!BIN)(
 
     it("asks the browser how many elements the page has, whatever the page names its own", async () => {
       counted.length = 0;
-      // A form's name stands before the document's own method of that name.
+      // Our script runs in a world of its own, where a form's name hides nothing.
       await runHtmlToPdf(page('<form name="getElementsByTagName"><b>2</b>'), {
         chromium,
       });

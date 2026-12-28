@@ -1303,7 +1303,9 @@ describe("a render past its deadline", () => {
       code: "unprocessable_entity",
       retryable: false,
     });
-    expect(result.error.message).toMatch(/after 0 seconds.*not tried again/);
+    expect(result.error.message).toMatch(
+      /still loading or running script after 0 seconds.*not tried again/,
+    );
     // POSITIVE CONTROL: a browser that dies is not the input's doing.
     const dies: ChromiumLaunch = () => ({
       pipe: { write: () => {}, onData: () => {}, onClose: () => {} },

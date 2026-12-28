@@ -513,9 +513,7 @@ export async function noScripts(
 export const MAX_TAGGED_ELEMENTS = 330_000;
 
 /** The page's own elements; one inside a frame is not counted. */
-const COUNT_ELEMENTS =
-  // From the prototype: a form named "getElementsByTagName" hides the page's own.
-  'Document.prototype.getElementsByTagName.call(document, "*").length';
+const COUNT_ELEMENTS = 'document.getElementsByTagName("*").length';
 
 /** Real time between two turns of the clock while a chosen wait runs. */
 const WAIT_TURN_MS = 50;

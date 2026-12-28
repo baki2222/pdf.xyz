@@ -157,20 +157,22 @@ describe("packing what Chromium printed", () => {
 
   it("gives everything else a turn in each part of the work", async () => {
     const pdf = printedPdf({ objects: printedObjects(6000) });
-    const quiet = await packPrintedPdf(pdf);
-    everyStepIsLong();
-    let turns = 0;
-    let over = false;
-    const beat = () => {
-      turns += 1;
-      if (!over) setImmediate(beat);
+    // `inTurns` looks at the clock once as it begins, and at each step where
+    // it could give a turn. A clock that stands still counts them.
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    await packPrintedPdf(pdf);
+    const parts = {
+      beginnings: 4,
+      table: 1,
+      objects: 60,
+      list: 2,
+      // Its head, the one stream, 31 that hold objects and the list in two
+      // pieces each, and the last line.
+      pieces: 1 + 1 + 32 * 2 + 1,
     };
-    setImmediate(beat);
-    expect(await packPrintedPdf(pdf)).toEqual(quiet);
-    over = true;
-    // 60 while the objects are read, 1 for the table and 2 for the list, and
-    // one for each piece of the new file (more than two a stream of objects).
-    expect(turns).toBeGreaterThan(60 + 3 + 2 * 31);
+    expect(clock).toHaveBeenCalledTimes(
+      Object.values(parts).reduce((a, b) => a + b),
+    );
   });
 
   it("stops when the attempt has been told to, and never answers with a file", async () => {
@@ -191,6 +193,13 @@ describe("packing what Chromium printed", () => {
         `turn ${at}`,
       ).rejects.toBeInstanceOf(AttemptAbortedError);
     }
+    // And when no step is long, while a stream of objects is being deflated.
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    const attempt = new AbortController();
+    setImmediate(() => attempt.abort());
+    await expect(packPrintedPdf(pdf, attempt.signal)).rejects.toBeInstanceOf(
+      AttemptAbortedError,
+    );
   });
 
   it("a file our own tools would then refuse stays as it was", async () => {
@@ -210,7 +219,8 @@ describe("packing what Chromium printed", () => {
     // Chromium has never printed so many objects in so few bytes.
     const most = xrefEntryLimit(0);
     const dense = small(most);
-    expect(await packPrintedPdf(dense)).toBe(dense);
+    // Compared here: showing 14 MB that differ would take minutes.
+    expect((await packPrintedPdf(dense)) === dense).toBe(true);
     const fewer = small(1000);
     expect((await packPrintedPdf(fewer)).length).toBeLessThan(fewer.length / 3);
   });
@@ -237,6 +247,13 @@ describe("packing what Chromium printed", () => {
       printedPdf({ objects: [printedObjects()[8]!, ...printedObjects()] }),
     "an object the list does not name": () =>
       printedPdf({ after: "99 0 obj\n<<>>\nendobj\n" }),
+    "an object the list names and the file lacks": () =>
+      printedPdf({ objects: printedObjects().filter((_, i) => i !== 10) }),
+    "two objects in each other's place in the list": () => {
+      const rows = text(printedPdf()).split(" 00000 n \n");
+      [rows[10], rows[11]] = [rows[11]!, rows[10]!];
+      return bytesOf(rows.join(" 00000 n \n"));
+    },
     "a later generation": () => {
       const s = text(printedPdf());
       const i = s.indexOf(" 00000 n \ntrailer");
