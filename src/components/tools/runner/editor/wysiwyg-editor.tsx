@@ -2317,6 +2317,10 @@ export function WysiwygEditor({
       const d = drag.current;
       drag.current = null;
       if (!d || !frames) return;
+      // Whatever the press was for, the next key is for the pages. Asked of
+      // each case, the pick of a mark, a handle and the pen were forgotten.
+      // A selection box did not prevent its press, which moved the focus.
+      if (d.kind !== "marquee") focusPages();
       const s = stateRef.current;
       setGuides(null);
       const previewOf = (id: string) => d.last?.[id];
@@ -2396,7 +2400,6 @@ export function WysiwygEditor({
             return dispatch({ type: "preview", objects: null });
           commitAdd(obj, `${describeObject(obj).split(" on ")[0]} added`);
           afterPlacing(d.tool, obj.id).forEach(dispatch);
-          focusPages();
           return;
         }
         case "ink": {

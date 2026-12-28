@@ -95,6 +95,43 @@ test("Delete is for the mark that was picked, not for the answer typed before", 
   await expect(field).toHaveValue("Ada");
 });
 
+test("Delete is for the shape that was made larger, and the pen leaves the pages the keys", async ({
+  page,
+}) => {
+  const shape = page.locator('[data-object-kind="shape"]');
+  const field = page.locator('[data-file-field="name"]');
+  const press = async (from: [number, number], to: [number, number]) => {
+    const a = await at(page, ...from);
+    const b = await at(page, ...to);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 6 });
+    await page.mouse.up();
+  };
+  await tool(page, "Rectangle").click();
+  await press([300, 330], [380, 390]);
+  await expect(shape).toHaveCount(1);
+  await field.fill("Ada");
+  // The shape is still picked: its corner is there to be pulled.
+  const corner = (await page.locator('[data-handle="se"]').boundingBox())!;
+  const [x, y] = [corner.x + corner.width / 2, corner.y + corner.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y + 30, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByText("Resized", { exact: true })).toBeAttached();
+  await expect(pages(page)).toBeFocused();
+  await page.keyboard.press("Backspace");
+  await expect(shape).toHaveCount(0);
+  await expect(field).toHaveValue("Ada");
+
+  await tool(page, "Draw").click();
+  await field.focus();
+  await press([300, 330], [380, 390]);
+  await expect(page.locator('[data-object-kind="ink"]')).toHaveCount(1);
+  await expect(pages(page)).toBeFocused();
+});
+
 test("Escape out of a retyped line leaves the focus on the pages", async ({
   page,
 }) => {
