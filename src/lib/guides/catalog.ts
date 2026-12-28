@@ -1027,6 +1027,8 @@ const PNG_SHOT_FIT_PAGE_IN = inchesOf(
   imagePageLayout(PNG_SHOT_W, PNG_SHOT_H, {
     ...DEFAULT_IMAGE_PAGE_OPTIONS,
     pageSize: "fit",
+    // What the tool shows there until a margin is chosen (2026-12-28).
+    margin: "none",
   }).pageWidth,
 );
 const PNG_MAX_PAGE_IN = MAX_PAGE_SIDE_PT / PT_PER_INCH;
@@ -1593,7 +1595,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-08",
+    updated: "2026-12-28",
   },
   {
     // ONE guide for the intent, from two lanes: L07 wrote this slug for the
@@ -6726,7 +6728,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-29",
+    updated: "2026-12-28",
   },
   // HTML to PDF: an HTML FILE (or code saved as one), never a URL — that is
   // how-to-convert-a-webpage-to-pdf. Read off the worker: the upload is

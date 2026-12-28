@@ -387,7 +387,7 @@ export function ImageToPdfRunner({ kind }: { kind: ImagePdfKind }) {
   // the page size starts on the paper of the browser's region, Letter or A4
   // (audit jpg-to-pdf#1). Read once, lazily: the chips are drawn only after
   // an image is added, so the server's render never shows this state.
-  const [page, setPage] = useState<ImagePageOptions>(() => ({
+  const [chosenPage, setPage] = useState<ImagePageOptions>(() => ({
     ...DEFAULT_IMAGE_PAGE_OPTIONS,
     pageSize: imagePageSizeForLocales(
       typeof navigator === "undefined"
@@ -397,6 +397,13 @@ export function ImageToPdfRunner({ kind }: { kind: ImagePdfKind }) {
           : [navigator.language],
     ),
   }));
+  // Under Fit to image the page is the image, so a margin nobody chose shows
+  // as None there and comes back on paper. One pressed or typed stays.
+  const [marginChosen, setMarginChosen] = useState(false);
+  const page: ImagePageOptions =
+    chosenPage.pageSize === "fit" && !marginChosen
+      ? { ...chosenPage, margin: "none" }
+      : chosenPage;
   // Custom page size and margin (audits jpg-to-pdf#3 / png-to-pdf#5): typed
   // in mm or inches, millimetres unless the paper started on US Letter.
   const [unit, setUnit] = useState<LengthUnitId>(() =>
@@ -522,6 +529,7 @@ export function ImageToPdfRunner({ kind }: { kind: ImagePdfKind }) {
   const fitToImage = page.pageSize === "fit";
   const setPageOption = (next: Partial<ImagePageOptions>) => {
     if (busy) return;
+    if (next.margin) setMarginChosen(true);
     setPage((prev) => ({ ...prev, ...next }));
   };
   // Drag-and-drop reordering, as Merge and Organize have; the arrow buttons

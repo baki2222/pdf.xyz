@@ -185,8 +185,8 @@ export const IGNORED_DPI_COPY = `${orList(PLACEHOLDER_DPIS.map(String))} dpi, wh
 /**
  * The page setup under which "a 300 dpi scan of an A4 sheet becomes an A4
  * page" is true: Fit to image AND no margin. ADDED after review, 2026-11-08:
- * the copy said it of Fit to image alone, and under the default Large margin
- * the page is A4 plus an inch on each axis. a4-scan-claim.test.ts finds
+ * the copy said it of Fit to image alone, and under a Large margin the page
+ * is A4 plus an inch on each axis. a4-scan-claim.test.ts finds
  * every sentence making the claim and runs the margin it names.
  */
 const A4_SCAN_MARGIN: ImageMarginId = "none";

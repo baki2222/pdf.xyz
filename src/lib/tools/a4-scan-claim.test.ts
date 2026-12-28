@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { greyPng, ppmOf } from "@/tests/density-fixtures";
 import { guides } from "@/lib/guides/catalog";
 import { toolContent } from "./content";
+import { toolFacts } from "./tool-facts";
 import {
   DEFAULT_IMAGE_PAGE_OPTIONS,
   IMAGE_MARGINS,
@@ -17,8 +18,9 @@ import { imagesToPdf } from "@/lib/pdf/image-to-pdf";
  * "A 300 dpi scan of an A4 sheet becomes an A4 page" (audits jpg-to-pdf#4,
  * png-to-pdf#4). ADDED after review, 2026-11-08: three sentences said it of
  * Fit to image alone, and the tests behind them quietly used margin None.
- * Under the default margin (Large, 0.5 in) Fit to image gives A4 plus an
- * inch on each axis. So every sentence that makes the claim, on any tool
+ * Under the Large margin (0.5 in) Fit to image gives A4 plus an inch on each
+ * axis; the runner started there until 2026-12-28 and goes to None now, but a
+ * margin the visitor chose stays. So every sentence that makes the claim, on any tool
  * page or guide, must name the margin it holds under, and that margin is
  * run through the engine and must give the A4 MediaBox.
  */
@@ -46,6 +48,26 @@ async function a4ScanPage(margin: ImagePageOptions["margin"]) {
   );
   return (await PDFDocument.load(pdf)).getPage(0).getSize();
 }
+
+/** Said until 2026-12-28; the runner's own test reads the page it makes now. */
+const ADDS_THE_MARGIN =
+  /\bsize of its (?:image|photo|PNG)\b[^.:]*\bplus the margin\b/;
+const SHIPPED = [
+  "Fit to image makes each page the size of its image instead, plus the margin.",
+  "Auto turns the page sideways for a photo that is wider than it is tall, and Fit to image makes each page the size of its photo plus the margin: at the resolution saved in the file when it states one, and at one point per pixel when it does not.",
+  "Fit to image makes each page the size of its PNG plus the margin, which suits screenshots.",
+];
+
+it("no page says Fit to image adds the margin, as three did", () => {
+  for (const s of SHIPPED) expect(s).toMatch(ADDS_THE_MARGIN);
+  const texts = ["jpg-to-pdf", "png-to-pdf"].flatMap((slug) => [
+    JSON.stringify(toolContent[slug]),
+    ...toolFacts(slug).map((f) => f.value),
+    ...guides.filter((g) => g.tools[0] === slug).map((g) => JSON.stringify(g)),
+  ]);
+  expect(texts.filter((t) => /Fit to image/.test(t)).length).toBeGreaterThan(3);
+  expect(texts.filter((t) => ADDS_THE_MARGIN.test(t))).toEqual([]);
+});
 
 const A4 = imagePageSizeById("a4").size!;
 
