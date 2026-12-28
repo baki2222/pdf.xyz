@@ -358,26 +358,31 @@ export function FileHeader({
       className="bg-panel border-line rounded-panel flex flex-wrap items-center gap-3 border px-3.5 py-3"
     >
       <FileText className="text-accent size-4 shrink-0" aria-hidden />
-      <span className="text-fg min-w-0 flex-1 truncate text-sm max-sm:basis-4/5">
+      <span className="text-fg min-w-0 flex-1 truncate text-sm">
         {pdf.file.name}
       </span>
       {aside}
-      <span className="text-muted shrink-0 text-xs max-sm:flex-1">
-        {pdf.pageCount} page{pdf.pageCount === 1 ? "" : "s"} ·{" "}
-        {formatBytes(pdf.file.size)}
+      <span className="flex shrink-0 items-center gap-3 max-sm:w-full">
+        <span className="text-muted text-xs">
+          {pdf.pageCount} page{pdf.pageCount === 1 ? "" : "s"} ·{" "}
+          {formatBytes(pdf.file.size)}
+        </span>
+        <button
+          type="button"
+          ref={(el) => {
+            if (el) el.hidden = !el.closest("[data-page-drop-target]");
+          }}
+          onClick={() =>
+            void import("@/lib/intent/page-target").then(
+              (page) => page.requestFilePick(),
+              () => {},
+            )
+          }
+          className="text-accent -my-3 h-11 text-xs font-medium underline underline-offset-2"
+        >
+          Change file
+        </button>
       </span>
-      <button
-        type="button"
-        onClick={() =>
-          void import("@/lib/intent/page-target").then(
-            (page) => page.requestFilePick(),
-            () => {},
-          )
-        }
-        className="text-accent -my-3 hidden h-11 items-center text-xs font-medium underline underline-offset-2 in-data-page-drop-target:inline-flex"
-      >
-        Change file
-      </button>
       {slug &&
         hint &&
         createElement(hint, { slug, probe: pdf.probe, file: pdf.file })}

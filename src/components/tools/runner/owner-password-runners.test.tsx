@@ -440,8 +440,9 @@ describe("the owner password, typed under a restricted file's refusal", () => {
   for (const slug of ["split-pdf", "remove-pages"] as const)
     it(`${slug}: a file opened with its password can be changed for another`, async () => {
       // organize-6, 2026-12-28. The page has no replace target here, so the
-      // way back is the tool's own drop box.
+      // way back is the tool's own drop box, and the header offers no other.
       await ownerOpens(slug, AES256_NO_GRANT_FIXTURE);
+      expect(screen.queryByRole("button", { name: "Change file" })).toBeNull();
       fireEvent.click(
         screen.getByRole("button", { name: "Choose another PDF" }),
       );

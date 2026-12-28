@@ -738,7 +738,7 @@ export function MergeRunner() {
         expectedPages={outputPages}
       >
         {merged?.nameNote && (
-          <p role="note" className="w-full max-w-2xl text-sm break-words">
+          <p role="note" className="w-full max-w-2xl text-sm wrap-anywhere">
             {merged.nameNote}
           </p>
         )}

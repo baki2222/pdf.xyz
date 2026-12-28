@@ -338,7 +338,10 @@ describe("text-drawing call sites", () => {
     // 76 the same day with src/tests/right-to-left-page.ts, the Arabic and
     // Hebrew pages the text tools' tests read, which measures through
     // embedDrawingFont. A real member, not a widened scan.
-    expect(drawing.length).toBeLessThan(77);
+    // 77 since 2026-12-28 with src/lib/pdf/name-runs.ts, which draws and
+    // measures the file names of Merge PDF's contents page and header line,
+    // in the faces `embedDrawingFont` gives it. A real member, as above.
+    expect(drawing.length).toBeLessThan(78);
   });
 
   it("finds the modules that are known to draw text", () => {
