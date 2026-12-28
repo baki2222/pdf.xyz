@@ -38,6 +38,8 @@ const SRC = path.join(ROOT, "src");
  */
 const TEXT_API = [
   /\.drawText\s*\(/,
+  // The same call for a font of several faces (text-wrap.ts, 2026-12-28).
+  /\bdrawTextIn\s*\(/,
   /\bStandardFonts\b/,
   /\.embedFont\s*\(/,
   // Making a standard face by name is making a font: a module that only does
@@ -338,7 +340,15 @@ describe("text-drawing call sites", () => {
     // 76 the same day with src/tests/right-to-left-page.ts, the Arabic and
     // Hebrew pages the text tools' tests read, which measures through
     // embedDrawingFont. A real member, not a widened scan.
-    expect(drawing.length).toBeLessThan(77);
+    // 77 since 2026-12-28 with src/lib/pdf/auto-text.ts, which measures a
+    // field's own words in the font it is given and sets their size (forms-2).
+    // 78 the same day with src/lib/pdf/name-runs.ts, which draws and
+    // measures the file names of Merge PDF's contents page and header line,
+    // in the faces `embedDrawingFont` gives it. A real member, as above.
+    // 79 the same day with src/lib/pdf/run-faces.ts, which draws a line in
+    // several faces, each from embedDrawingFont. A real member, not a widened
+    // scan.
+    expect(drawing.length).toBeLessThan(80);
   });
 
   it("finds the modules that are known to draw text", () => {
@@ -667,8 +677,50 @@ describe("the AcroForm family, which draws text WITHOUT calling drawText", () =>
     "markFieldAsDirty",
   ];
 
+  /**
+   * `auto-text.ts` (2026-12-28, finding forms-2) is the one place that makes
+   * pdf-lib draw a field in a font, for every tool: it is given the field and
+   * the font, and holds no words of its own to check. So the check is asked
+   * of whoever CALLS it, by the names it exports, read from the module.
+   */
+  const FIELD_DRAWING = path.join(SRC, "lib/pdf/auto-text.ts");
+  const drawsFields = (source: string) =>
+    [
+      ...readFileSync(FIELD_DRAWING, "utf8").matchAll(
+        /export function (draw\w+|fit\w+)\(/g,
+      ),
+    ].some((m) => new RegExp(`\\b${m[1]}\\s*\\(`).test(source));
+  const asserts = (file: string) =>
+    /assertFormFieldTextDrawable/.test(
+      stripComments(readFileSync(file, "utf8")),
+    );
+  /**
+   * A module that asserts nothing itself is covered only when shipped code
+   * uses it and every module that can run it asserts (or is covered so).
+   * Importers of its types alone are no callers.
+   */
+  function covered(file: string, seen: readonly string[] = []): boolean {
+    if (asserts(file)) return true;
+    if (seen.includes(file)) return false;
+    // Only the drawing module and what calls it can lean on their callers.
+    const source = stripComments(readFileSync(file, "utf8"));
+    if (file !== FIELD_DRAWING && !drawsFields(source)) return false;
+    const callers = importersOf(file).filter((importer) => {
+      if (isTestSupport(importer)) return false;
+      const text = stripComments(readFileSync(importer, "utf8"));
+      return file === FIELD_DRAWING
+        ? drawsFields(text)
+        : touchesForms(text) || drawsFields(text);
+    });
+    return (
+      callers.length > 0 &&
+      callers.every((caller) => covered(caller, [...seen, file]))
+    );
+  }
+
   function touchesForms(source: string): boolean {
     return (
+      drawsFields(source) ||
       /getForm\s*\(\s*\)/.test(source) ||
       FORM_ENTRY_METHODS.some((name) => calls(source, name))
     );
@@ -780,7 +832,9 @@ describe("the AcroForm family, which draws text WITHOUT calling drawText", () =>
    * the tree — so nothing a user runs can reach a module it skips.
    */
   const TEST_SUPPORT = path.join(SRC, "tests") + path.sep;
-  const isTestSupport = (file: string) => file.startsWith(TEST_SUPPORT);
+  function isTestSupport(file: string) {
+    return file.startsWith(TEST_SUPPORT);
+  }
 
   /** Every module path `source` imports, resolved (aliases and relatives). */
   function importTargets(file: string, source: string): string[] {
@@ -828,18 +882,21 @@ describe("the AcroForm family, which draws text WITHOUT calling drawText", () =>
     const writers = formFiles.filter(
       (file) =>
         !isTestSupport(file) &&
-        writes(stripComments(readFileSync(file, "utf8"))),
+        (writes(stripComments(readFileSync(file, "utf8"))) ||
+          drawsFields(stripComments(readFileSync(file, "utf8")))),
     );
     // `[] ⊆ X` is vacuously true: at least the three known writers are in it.
     expect(writers.length).toBeGreaterThanOrEqual(3);
     const silent = writers
-      .filter(
-        (file) =>
-          !/assertFormFieldTextDrawable/.test(
-            stripComments(readFileSync(file, "utf8")),
-          ),
-      )
+      .filter((file) => !covered(file))
       .map((file) => path.relative(ROOT, file));
+    // The two that lean on their callers today, by the walk and not by name:
+    // both are writers, neither asserts, and both are covered.
+    const leaning = writers.filter((file) => !asserts(file));
+    expect(leaning.map((file) => path.basename(file)).sort()).toEqual([
+      "auto-text.ts",
+      "field-properties-apply.ts",
+    ]);
     expect(
       silent,
       'these modules make pdf-lib draw text into an AcroForm field with its built-in Helvetica. Without `assertFormFieldTextDrawable` the user gets `WinAnsi cannot encode "গ" (0x0997)` out of save(), with nothing naming the field or the limit',

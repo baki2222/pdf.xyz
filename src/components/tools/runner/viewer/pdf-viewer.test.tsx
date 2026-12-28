@@ -301,6 +301,115 @@ describe("PDF Viewer: search", () => {
     expect(announce.textContent).not.toContain("Searching");
   });
 
+  // Until 2026-12-28 every search began at page 1: a reader on page 4 was
+  // carried back to a match on page 1.
+  describe("begins at the page being read", () => {
+    const WORDS = ["cat cats", "dog", "cat", "dogs", "cat cat", "bird"];
+    const words = (over: Partial<ViewerPdf> = {}) =>
+      fakeDoc({
+        numPages: WORDS.length,
+        text: async (i) => ({ items: [{ str: WORDS[i]! }], capped: false }),
+        ...over,
+      });
+    const goToPage = async (page: string) => {
+      fireEvent.focus(pageField());
+      fireEvent.change(pageField(), { target: { value: page } });
+      fireEvent.keyDown(pageField(), { key: "Enter" });
+      await waitFor(() => expect(pageField()).toHaveProperty("value", page));
+    };
+    const open = () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: VIEWER_LABELS.search }),
+      );
+    const type = async (q: string) => {
+      const field = screen.getByRole("searchbox");
+      fireEvent.change(field, { target: { value: q } });
+      await act(async () => {
+        fireEvent.keyDown(field, { key: "Enter" });
+      });
+    };
+    const said = () =>
+      screen.getByRole("search").querySelector("[data-viewer-search-announce]")!
+        .textContent;
+    const next = () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: VIEWER_LABELS.nextMatch }),
+      );
+
+    it("shows the first match from there, counted among all of them", async () => {
+      await mount(words());
+      await goToPage("4");
+      open();
+      await type("cat");
+      await waitFor(() =>
+        expect(said()).toBe("Match 4 of 5. 5 matches on 3 pages."),
+      );
+      expect(pageField()).toHaveProperty("value", "5");
+      // Next goes on in page order, and round to the first page.
+      next();
+      expect(said()).toContain("Match 5 of 5.");
+      next();
+      expect(said()).toContain("Match 1 of 5.");
+      expect(pageField()).toHaveProperty("value", "1");
+    });
+
+    it("goes round to the pages before when nothing follows", async () => {
+      await mount(words());
+      await goToPage("6");
+      open();
+      await type("cat");
+      await waitFor(() => expect(said()).toContain("Match 1 of 5."));
+      expect(pageField()).toHaveProperty("value", "1");
+    });
+
+    it("a word typed letter by letter keeps the page it was begun on", async () => {
+      await mount(words());
+      await goToPage("2");
+      open();
+      await type("dog");
+      expect(pageField()).toHaveProperty("value", "2");
+      await type("dogs");
+      expect(pageField()).toHaveProperty("value", "4");
+      // One letter back: from page 2 again, not from where "dogs" led.
+      await type("dog");
+      expect(pageField()).toHaveProperty("value", "2");
+      // Another word begins where the reader is now.
+      await goToPage("4");
+      await type("bird");
+      await type("dog");
+      expect(pageField()).toHaveProperty("value", "2");
+    });
+
+    it("the match being looked at stays it while earlier pages come in", async () => {
+      let release!: () => void;
+      const held = new Promise<void>((r) => (release = r));
+      const base = words();
+      const region = await mount(
+        words({
+          text: async (i) => {
+            if (i === 0) await held;
+            return base.text(i);
+          },
+        }),
+      );
+      await goToPage("3");
+      open();
+      await type("cat");
+      expect(pageField()).toHaveProperty("value", "3");
+      await act(async () => release());
+      await waitFor(() => expect(said()).toContain("Match 3 of 5."));
+      expect(pageField()).toHaveProperty("value", "3");
+      // The mark on the page is the one the count names.
+      await waitFor(() =>
+        expect(
+          region.querySelector(
+            '[data-viewer-page="3"] mark[data-viewer-hit="active"]',
+          ),
+        ).not.toBeNull(),
+      );
+    });
+  });
+
   it("Escape closes search and returns focus to the Search button", async () => {
     await mount();
     const button = screen.getByRole("button", { name: VIEWER_LABELS.search });
@@ -537,6 +646,89 @@ describe("PDF Viewer: what it says", () => {
       expect(printButton.getAttribute("aria-disabled")).toBe("false"),
     );
     expect(printButton.getAttribute("title")).toBe(VIEWER_LABELS.print);
+  });
+
+  // Until 2026-12-28 Print sent pages 1 to 47 of a long Letter file whatever
+  // page was being read, and nothing could send the others.
+  describe("Print in a file longer than one print", () => {
+    const LONG = 60;
+    async function longFile(pages = LONG) {
+      const sent: number[] = [];
+      vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
+        (done) => done(new Blob(["x"])),
+      );
+      Object.assign(URL, {
+        createObjectURL: () => "blob:page",
+        revokeObjectURL: () => {},
+      });
+      HTMLImageElement.prototype.decode = async () => {};
+      window.print = () => {};
+      const region = await mount(
+        fakeDoc({
+          numPages: pages,
+          renderForPrint: async (index) => {
+            sent.push(index + 1);
+            return document.createElement("canvas");
+          },
+        }),
+      );
+      const print = async () => {
+        sent.length = 0;
+        await act(async () => {
+          fireEvent.click(
+            screen.getByRole("button", { name: VIEWER_LABELS.print }),
+          );
+        });
+        await act(async () => window.dispatchEvent(new Event("afterprint")));
+        return [sent[0], sent.at(-1), sent.length];
+      };
+      return { region, print };
+    }
+    const from = () =>
+      screen.getByRole("textbox", { name: VIEWER_LABELS.printFrom });
+    const goTo = async (page: string) => {
+      fireEvent.focus(pageField());
+      fireEvent.change(pageField(), { target: { value: page } });
+      fireEvent.keyDown(pageField(), { key: "Enter" });
+      await waitFor(() => expect(pageField()).toHaveProperty("value", page));
+    };
+    const note = (region: HTMLElement) =>
+      region.querySelector("[data-viewer-print-note]")?.textContent;
+
+    it("starts at the page being read, and says which pages it sends", async () => {
+      const { region, print } = await longFile();
+      expect(from()).toHaveProperty("value", "1");
+      expect(await print()).toEqual([1, 47, 47]);
+      await goTo("40");
+      expect(from()).toHaveProperty("value", "40");
+      expect(note(region)).toContain("Print sends pages 40 to 60 of 60.");
+      expect(await print()).toEqual([40, 60, 21]);
+    });
+
+    it("a typed page is where it starts, and stays; an empty field follows the reader again", async () => {
+      const { region, print } = await longFile();
+      fireEvent.change(from(), { target: { value: "48" } });
+      expect(note(region)).toContain("Print sends pages 48 to 60 of 60.");
+      expect(await print()).toEqual([48, 60, 13]);
+      await goTo("5");
+      expect(from()).toHaveProperty("value", "48");
+      fireEvent.change(from(), { target: { value: "" } });
+      fireEvent.blur(from());
+      expect(from()).toHaveProperty("value", "5");
+      // A page past the end is the last one.
+      fireEvent.change(from(), { target: { value: "999" } });
+      expect(await print()).toEqual([60, 60, 1]);
+    });
+
+    it("CONTROL: a file one print holds is sent whole from any page, with no field", async () => {
+      const { region, print } = await longFile(47);
+      await goTo("40");
+      expect(
+        screen.queryByRole("textbox", { name: VIEWER_LABELS.printFrom }),
+      ).toBeNull();
+      expect(note(region)).toBeUndefined();
+      expect(await print()).toEqual([1, 47, 47]);
+    });
   });
 
   it("an open that is refused shows the refusal, not an empty viewer", async () => {

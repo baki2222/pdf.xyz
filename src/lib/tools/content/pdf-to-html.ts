@@ -81,7 +81,7 @@ const content: ToolContent = {
     },
     {
       q: "How does it know what is a heading or a table?",
-      a: `Most PDFs do not say. A short line in larger letters, or a bold line above a paragraph, becomes a heading. Words that line up in columns become a table, and its first row becomes the header row. This is the same reading ${name("pdf-to-markdown")} uses. It can miss a table or a heading, or take spaced-out words for a table, so look through the result.`,
+      a: `Most PDFs do not say. A short line in larger letters, or a bold line above a paragraph, becomes a heading. Words that line up in columns become a table, and its first row becomes the header row. Text that wraps inside a cell stays in one cell when the rows stand further apart than its lines. This is the same reading ${name("pdf-to-markdown")} uses. It can miss a table or a heading, or take spaced-out words for a table, so look through the result.`,
     },
     {
       q: "Which pictures are kept?",

@@ -33,6 +33,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { NO_CROP, type CropMargins } from "@/lib/pdf/crop";
 import { formatLength } from "@/lib/pdf/length-units";
 import { dropSheetsLive } from "@/tests/drop-sheets-live";
+import cropPdfContent from "@/lib/tools/content/crop-pdf";
 import { CropRunner } from "./crop-runner";
 
 /**
@@ -203,10 +204,46 @@ describe("CropRunner mode switch", () => {
     }
   }, 20_000);
 
+  /**
+   * The FAQ, on the page: "Setting only Bottom, for instance, removes a footer
+   * strip and leaves the other three edges alone." Until 2026-12-28 Per side
+   * opened with Uniform's 24 pt on every edge, so the other three lost it too.
+   */
+  it("Per side: setting only Bottom leaves the other three edges alone, as the FAQ says", async () => {
+    expect(JSON.stringify(cropPdfContent.faqs)).toContain(
+      "Setting only Bottom, for instance, removes a footer strip and leaves the other three edges alone",
+    );
+    await openRunner();
+    // Uniform still starts with a margin to see.
+    expect(sliderValue("All sides")).toBeGreaterThan(0);
+    chooseMode("Per side");
+    const crop = screen.getByRole("button", { name: "Crop PDF" });
+    expect(crop.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText(/at least one edge/)).toBeTruthy();
+    setSlider("Bottom", 60);
+    expect(crop.getAttribute("aria-disabled")).toBeNull();
+    const lost = await cropAndDownload();
+    expect(lost.bottom).toBeCloseTo(60, 6);
+    for (const edge of ["top", "right", "left"] as const)
+      expect(lost[edge], edge).toBeCloseTo(0, 6);
+  }, 20_000);
+
+  it("a margin that was set in Uniform goes along to Per side, and one that was not comes back", async () => {
+    await openRunner();
+    const start = sliderValue("All sides");
+    chooseMode("Per side");
+    chooseMode("Uniform");
+    expect(sliderValue("All sides")).toBe(start);
+    setSlider("All sides", 40);
+    chooseMode("Per side");
+    for (const edge of EDGES) expect(sliderValue(label(edge))).toBe(40);
+  }, 20_000);
+
   it("back to Uniform: every edge of the download loses what 'All sides' shows", async () => {
     await openRunner();
     chooseMode("Per side");
     setSlider("Left", 150);
+    setSlider("Top", 60);
     chooseMode("Uniform");
 
     const allSides = sliderValue("All sides");
@@ -549,7 +586,8 @@ describe("CropRunner limits come from the page", () => {
     setSlider("Right", 395);
     expect(sliderValue("Right")).toBe(395);
     const left = sliderValue("Left");
-    expect(left).toBe(24);
+    // Until 2026-12-28 the other edges lost 24 pt each, unasked.
+    expect(left).toBe(0);
     const box = await croppedBox();
     expect(box.x).toBeCloseTo(left, 6);
     expect(box.width).toBeCloseTo(A4[0] - 395 - left, 6);
@@ -563,9 +601,10 @@ describe("CropRunner limits come from the page", () => {
     await openRunner(0, [A4]);
     await sizesRead();
     chooseMode("Per side");
+    setSlider("Left", 30);
     // The most the right edge can take: the width, less the left margin
-    // (24), less the smallest strip a page keeps (24).
-    const most = A4[0] - 24 - 24;
+    // (30), less the smallest strip a page keeps (24).
+    const most = Math.floor((A4[0] - 30 - 24) * 100) / 100;
     // Control: no note before anything is typed past it.
     expect(screen.queryByText(/is more than Right can take/)).toBeNull();
     fireEvent.change(screen.getByLabelText("Right in pt"), {
@@ -590,14 +629,14 @@ describe("CropRunner limits come from the page", () => {
     await openRunner(0, [A4, [419.53, 595.28]]);
     await sizesRead();
     chooseMode("Per side");
-    const most = Math.floor((419.53 - 24 - 24) * 100) / 100;
+    const most = Math.floor((419.53 - 24) * 100) / 100;
     fireEvent.change(screen.getByLabelText("Right in pt"), {
-      target: { value: "395" },
+      target: { value: "396" },
     });
     expect(sliderValue("Right")).toBe(most);
     const note = screen.getByText(/is more than Right can take/);
     expect(note).toHaveTextContent(
-      `395 pt is more than Right can take, so it is set to ${formatLength(most, "pt")}.`,
+      `396 pt is more than Right can take, so it is set to ${formatLength(most, "pt")}.`,
     );
     expect(note).toHaveTextContent(/page 2/i);
     expect(note).toHaveTextContent(/choose pages/i);

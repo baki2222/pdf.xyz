@@ -18,6 +18,7 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 import { resetAnnouncer } from "@/components/a11y/live-region";
 import { MAX_FOUND } from "@/lib/pdf/redact-categories";
 import { extractPdfText, type PdfTextReader } from "@/lib/pdf/text";
+import { withAppRouter } from "@/tests/app-router";
 import { RedactEditor } from "./redact-runner";
 
 const legacy: PdfTextReader = async () =>
@@ -72,18 +73,20 @@ async function openEditor(count: number) {
   expect(await emailsIn(bytes)).toBe(count);
   const pageCount = Math.ceil(count / PER_PAGE);
   render(
-    <RedactEditor
-      pdf={{
-        file: new File([new Uint8Array(bytes)], "export.pdf", {
-          type: "application/pdf",
-        }),
-        bytes,
-        pageCount,
-        rotations: Array.from({ length: pageCount }, () => 0),
-        digitalSignatures: 0,
-      }}
-      onReset={() => {}}
-    />,
+    withAppRouter(
+      <RedactEditor
+        pdf={{
+          file: new File([new Uint8Array(bytes)], "export.pdf", {
+            type: "application/pdf",
+          }),
+          bytes,
+          pageCount,
+          rotations: Array.from({ length: pageCount }, () => 0),
+          digitalSignatures: 0,
+        }}
+        onReset={() => {}}
+      />,
+    ),
   );
   await screen.findByText(/^Page 1 is 595 × 842 pt$/, {}, { timeout: 15000 });
 }

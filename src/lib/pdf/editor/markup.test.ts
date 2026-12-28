@@ -6,8 +6,9 @@ import {
   type HighlightObject,
   type Rect,
 } from "./model";
-import { quadsBounds, selectTextQuads } from "./markup";
+import { isVisibleMark, quadsBounds, selectTextQuads } from "./markup-select";
 import type { TextRun } from "./runs";
+import { createStandardMeasure, STANDARD_FACES } from "./text";
 
 /**
  * Selecting text to mark (audit annotate-pdf#3, 2026-11-08): a press on a
@@ -37,6 +38,13 @@ function run(str: string, rect: Rect, angle = 0): TextRun {
 const L1 = run("alpha beta", { x: 100, y: 100, width: 100, height: 20 });
 const L2 = run("gamma delt", { x: 100, y: 130, width: 100, height: 20 });
 const RUNS = [L1, L2];
+
+const rect = (x: number, y: number, width: number, height: number): Rect => ({
+  x,
+  y,
+  width,
+  height,
+});
 
 describe("selectTextQuads", () => {
   it("is null when the press is not on text — the drag is a box (health: not a vacuous [])", () => {
@@ -230,5 +238,177 @@ describe("where letters fall inside a run", () => {
     );
     expect(quads![0]!.x).toBeCloseTo(100 + step * 7, 6);
     expect(quads![0]!.width).toBeCloseTo(step * 6, 6);
+  });
+});
+
+/**
+ * Found by using the tool (2026-12-28, editing-1): on a line in Russian,
+ * Polish, Chinese, Hebrew… a press marked nothing. The standard faces throw on
+ * a letter outside WinAnsi, and the tests above handed over faces of their own
+ * or English words. These take the editor's own measure.
+ */
+describe("marking words in other languages, with the editor's own faces", () => {
+  async function faces() {
+    const measure = await createStandardMeasure();
+    return STANDARD_FACES.map((face) => measure(face));
+  }
+  const line = (str: string, width = 400): TextRun => ({
+    ...run(str, { x: 100, y: 100, width, height: 22.8 }),
+    size: 20,
+  });
+  const at = (x: number) => ({ x, y: 110 });
+
+  it("control: those faces do throw on these letters", async () => {
+    const all = await faces();
+    expect(all).toHaveLength(12);
+    for (const m of all) expect(() => m("Аренда", 20)).toThrow(/WinAnsi/);
+  });
+
+  it.each([
+    ["Russian", "Аренда жилого помещения"],
+    ["Greek", "Μίσθωση κατοικίας Αθήνα"],
+    ["Polish", "Umowa najmu małżeństwo"],
+    ["Turkish", "Kiracı sözleşmesi ışık"],
+    ["Vietnamese", "Hợp đồng thuê nhà"],
+    ["Hindi", "किराया अनुबंध पत्र"],
+    ["Bengali", "ভাড়ার চুক্তি পত্র"],
+  ])("%s: a click marks one word, a drag marks to the last", async (_, str) => {
+    const metrics = await faces();
+    const l = line(str);
+    // The first word, and no more than it.
+    const one = selectTextQuads([l], at(105), at(105), metrics)!;
+    expect(one).toHaveLength(1);
+    expect(one[0]!.x).toBeCloseTo(100, 6);
+    const share = str.indexOf(" ") / str.length;
+    expect(one[0]!.width / 400).toBeGreaterThan(share * 0.5);
+    expect(one[0]!.width / 400).toBeLessThan(share * 1.6);
+    expect(selectTextQuads([l], at(105), at(495), metrics)).toEqual([l.rect]);
+  });
+
+  it("a Polish word ends where the same word without its accents does", async () => {
+    const metrics = await faces();
+    const word = (str: string) =>
+      selectTextQuads([line(str)], at(105), at(105), metrics)![0]!.width;
+    expect(word("zażąć umowę")).toBeCloseTo(word("zazac umowe"), 6);
+  });
+
+  it("Hebrew and Arabic: the first word is at the right end of its line", async () => {
+    const metrics = await faces();
+    for (const str of ["הסכם שכירות לדירה", "عقد إيجار سكني"]) {
+      const l = line(str);
+      const [first] = selectTextQuads([l], at(495), at(495), metrics)!;
+      expect(first!.x + first!.width).toBeCloseTo(500, 6);
+      expect(first!.width).toBeLessThan(250);
+      const [last] = selectTextQuads([l], at(105), at(105), metrics)!;
+      expect(last!.x).toBeCloseTo(100, 6);
+      expect(last!.width).toBeLessThan(250);
+      expect(selectTextQuads([l], at(495), at(105), metrics)).toEqual([l.rect]);
+      expect(selectTextQuads([l], at(105), at(495), metrics)).toEqual([l.rect]);
+    }
+  });
+
+  it("a Hebrew line of a long word and a short one: the long one is at the right", () => {
+    const l = line("אבגד ה", 60);
+    expect(selectTextQuads([l], at(158), at(158))).toEqual([
+      { ...l.rect, x: 120, width: 40 },
+    ]);
+    expect(selectTextQuads([l], at(102), at(102))).toEqual([
+      { ...l.rect, x: 100, width: 10 },
+    ]);
+  });
+
+  it("a number of two parts in a Hebrew line is marked where it is drawn", () => {
+    // Equal steps of 10 pt. Drawn: מ, a space, "12 34", a space, בא (from the
+    // left), and read from the right.
+    const l = line("אב 12 34 מ", 100);
+    expect(selectTextQuads([l], at(122), at(122))).toEqual([
+      { ...l.rect, x: 120, width: 20 },
+    ]);
+    expect(selectTextQuads([l], at(152), at(152))).toEqual([
+      { ...l.rect, x: 150, width: 20 },
+    ]);
+  });
+
+  it("Chinese and Japanese: a click marks a word, not the whole line", async () => {
+    const metrics = await faces();
+    for (const str of ["房屋租赁合同由双方签订", "契約書を確認してください"]) {
+      const l = line(str, 20 * str.length);
+      const [one] = selectTextQuads([l], at(105), at(105), metrics)!;
+      expect(one!.x).toBe(100);
+      expect(one!.width).toBeGreaterThanOrEqual(20 - 1e-6);
+      expect(one!.width).toBeLessThan(100);
+      const all = selectTextQuads([l], at(105), at(99 + 20 * str.length));
+      expect(all).toEqual([l.rect]);
+    }
+  });
+});
+
+/**
+ * Found by using the tool (2026-12-28, editing-2): a hand starts beside the
+ * line, not on its first letter. That press was on no text, so the drag drew
+ * a box as high as the hand had moved, which was often one pixel.
+ */
+describe("a drag that starts beside a line", () => {
+  const top = run("First line here", rect(100, 100, 150, 20));
+  const low = run("Second line here", rect(100, 130, 160, 20));
+  const page = [top, low];
+
+  it("from the margin on the left, marks from the first word", () => {
+    const from = { x: 60, y: 110 };
+    const quads = selectTextQuads(page, from, { x: 400, y: 111 });
+    expect(quads).toEqual([top.rect]);
+  });
+
+  it("from the right, marks back from the last word", () => {
+    const from = { x: 330, y: 141 };
+    expect(selectTextQuads(page, from, { x: 60, y: 140 })).toEqual([low.rect]);
+  });
+
+  it("goes on over the next line", () => {
+    const from = { x: 60, y: 110 };
+    const quads = selectTextQuads(page, from, { x: 400, y: 141 });
+    expect(quads).toEqual([top.rect, low.rect]);
+  });
+
+  it("from between two columns, marks the one the hand goes to", () => {
+    const next = run("Next column", rect(400, 100, 120, 20));
+    const from = { x: 260, y: 110 };
+    expect(selectTextQuads([top, next], from, { x: 600, y: 110 })).toEqual([
+      next.rect,
+    ]);
+    expect(selectTextQuads([top, next], from, { x: 20, y: 110 })).toEqual([
+      top.rect,
+    ]);
+  });
+
+  it("is a box when it reaches no text, and when no text is level with it", () => {
+    const from = { x: 20, y: 110 };
+    expect(selectTextQuads(page, from, { x: 80, y: 111 })).toBeNull();
+    expect(selectTextQuads(page, from, from)).toBeNull();
+    const under = { x: 60, y: 200 };
+    expect(selectTextQuads(page, under, { x: 400, y: 240 })).toBeNull();
+  });
+
+  it("a box over a picture is no text of the other column that is level with it", () => {
+    // 2026-12-28: a box drawn over a chart marked nine lines of the next column.
+    const caption = run("Sales by year", rect(120, 200, 80, 12));
+    const other = [110, 130, 150, 200].map((y) =>
+      run("The other column", rect(320, y, 200, 12)),
+    );
+    const list = [caption, ...other];
+    const over = { x: 60, y: 135 };
+    expect(selectTextQuads(list, over, { x: 250, y: 260 })).toBeNull();
+    const gutter = { x: 310, y: 135 };
+    expect(selectTextQuads(list, gutter, { x: 60, y: 260 })).toBeNull();
+    // Control: towards that column it is its text.
+    expect(selectTextQuads(list, gutter, { x: 530, y: 136 })).toEqual([
+      other[1]!.rect,
+    ]);
+  });
+
+  it("a box too thin to be seen is none", () => {
+    expect(isVisibleMark(rect(60, 110, 300, 1))).toBe(false);
+    expect(isVisibleMark(rect(60, 110, 2, 40))).toBe(false);
+    expect(isVisibleMark(rect(60, 110, 300, 12))).toBe(true);
   });
 });

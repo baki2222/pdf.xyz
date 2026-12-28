@@ -208,7 +208,7 @@ export function SinglePdfRunner({
       onReset: resetMany,
       onSingle: narrowTo,
       arrival:
-        handoff.status === "ready"
+        handoff.status === "ready" && many === handoff.files
           ? { origin: handoff.origin, skipped: handoff.skipped }
           : null,
     });
@@ -224,7 +224,8 @@ export function SinglePdfRunner({
         tabIndex={pdf.file === narrowed ? -1 : undefined}
         className="flex flex-col gap-4"
       >
-        {handoff.status === "ready" && (
+        {/* Said of the file that came over, not of one chosen after it. */}
+        {handoff.status === "ready" && handoff.files.includes(pdf.file) && (
           <HandoffLoadedBadge
             origin={handoff.origin}
             count={1}
@@ -331,6 +332,13 @@ export function SignedInputNotice({
  * Consistent file header shown at the top of each single-file editor — and
  * the place its one preflight hint is drawn (E.9), on a line of its own
  * under the name, when the file's probe found one for this tool.
+ *
+ * "Change file" (organize-6, 2026-12-28) opens the page's own chooser, as
+ * "Open files" in the site header does, and the file goes to the page's
+ * target: this editor, which it replaces (`EditorBox`). So it shows only
+ * inside one (`data-page-drop-target`); the note above a file opened with
+ * its password has its own way back (`./owner-password-pdf`). On a phone the
+ * name keeps the first line to itself.
  */
 export function FileHeader({
   pdf,
@@ -355,9 +363,29 @@ export function FileHeader({
         {pdf.file.name}
       </span>
       {aside}
-      <span className="text-muted shrink-0 text-xs">
-        {pdf.pageCount} page{pdf.pageCount === 1 ? "" : "s"} ·{" "}
-        {formatBytes(pdf.file.size)}
+      <span className="flex shrink-0 items-center gap-3 max-sm:w-full">
+        <span className="text-muted text-xs">
+          {pdf.pageCount} page{pdf.pageCount === 1 ? "" : "s"} ·{" "}
+          {formatBytes(pdf.file.size)}
+        </span>
+        <button
+          type="button"
+          ref={(el) => {
+            if (el) el.hidden = !el.closest("[data-page-drop-target]");
+          }}
+          onClick={() =>
+            void import("@/lib/intent/page-target").then(
+              (page) => page.requestFilePick(),
+              () => {},
+            )
+          }
+          className="text-accent h-11 text-xs font-medium underline underline-offset-2"
+          // A finger's height without a taller strip; a class for it would be
+          // in every page's stylesheet.
+          style={{ marginBlock: "-0.75rem" }}
+        >
+          Change file
+        </button>
       </span>
       {slug &&
         hint &&

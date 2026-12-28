@@ -7,6 +7,7 @@ import type {
   PDFPage,
   PDFRef,
 } from "pdf-lib";
+import { drawFieldIn } from "./auto-text";
 import { PdfEngineError } from "./engine";
 import { repairFieldTree } from "./form-tree";
 import { pageFrame, toContentSpace, type PageFrame } from "./page-frame";
@@ -544,7 +545,7 @@ async function redrawFields(
           "Keep its old size, on a page turned the same way, or clear its answer first.",
       );
     }
-    if (!redraw?.(field, font)) field.defaultUpdateAppearances(font);
+    if (!redraw?.(field, font)) drawFieldIn(lib, field, font);
   }
 }
 

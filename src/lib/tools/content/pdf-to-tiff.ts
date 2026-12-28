@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { PDF_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
 import {
   DEFAULT_TIFF_FILES,
   DEFAULT_TIFF_RESOLUTION_ID,
@@ -127,7 +128,7 @@ const content: ToolContent = {
     },
     {
       q: "Is my PDF uploaded?",
-      a: "No. The pages are drawn and the TIFF is written in your browser tab. The PDF is not sent to pdf.xyz.",
+      a: `No. The pages are drawn and the TIFF is written in your browser tab. The PDF is not sent to pdf.xyz. Nor is the password of a PDF that needs one to open: the ${PDF_PASSWORD_LABEL} field under the message takes it, and it is checked in your browser. If the author also restricted the PDF, it has to be the owner password.`,
     },
   ],
 

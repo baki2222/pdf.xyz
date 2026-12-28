@@ -210,7 +210,7 @@ export function searchStatus(t: SearchTally): string {
   const parts: string[] = [];
   if (t.searched < t.total && !t.stoppedAtCap) {
     parts.push(
-      `Searching… page ${t.searched.toLocaleString("en-US")} of ${t.total.toLocaleString("en-US")}.`,
+      `Searching… ${t.searched.toLocaleString("en-US")} of ${t.total.toLocaleString("en-US")} pages.`,
     );
   } else if (t.matches === 0) {
     parts.push("No matches.");
@@ -221,7 +221,7 @@ export function searchStatus(t: SearchTally): string {
   }
   if (t.stoppedAtCap) {
     parts.push(
-      `The search stopped at the first ${VIEWER_MAX_MATCHES.toLocaleString("en-US")} matches; type more of the phrase to narrow it.`,
+      `The search stopped at ${VIEWER_MAX_MATCHES.toLocaleString("en-US")} matches, counted from the page you were reading; type more of the phrase to narrow it.`,
     );
   }
   if (t.pagesWithoutText > 0) {

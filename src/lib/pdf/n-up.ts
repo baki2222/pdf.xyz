@@ -300,6 +300,8 @@ export interface NUpResult {
    * have a widget with no stored appearance to bake: left off the sheets.
    */
   undrawnFields: string[];
+  /** The kind of each comment left off for having no drawing of its own. */
+  undrawnMarks: string[];
 }
 
 /** Lay every page of `bytes` out `perSheet` to a sheet. */
@@ -344,6 +346,7 @@ export async function nUpPdf(
     orientation,
     grid,
     undrawnFields: laid.undrawnFields,
+    undrawnMarks: laid.undrawnMarks,
   };
 }
 
@@ -370,7 +373,11 @@ export async function layPagesOut<P extends SheetPlan>(
     plan: P,
   ) => void,
 ): Promise<
-  P & Pick<NUpResult, "bytes" | "sourcePages" | "sheets" | "undrawnFields">
+  P &
+    Pick<
+      NUpResult,
+      "bytes" | "sourcePages" | "sheets" | "undrawnFields" | "undrawnMarks"
+    >
 > {
   // The field-tree repair `drawFieldValues` runs, requested WITH the parse:
   // a chained await is a round trip of its own. A failed load never awaits
@@ -391,7 +398,7 @@ export async function layPagesOut<P extends SheetPlan>(
   const perSheet = cells.length;
 
   const out = await lib.PDFDocument.create();
-  const { byIndex, undrawnFields } = await embedSourcePages(
+  const { byIndex, undrawnFields, undrawnMarks } = await embedSourcePages(
     lib,
     source,
     out,
@@ -467,6 +474,7 @@ export async function layPagesOut<P extends SheetPlan>(
     sourcePages: pages.length,
     sheets,
     undrawnFields,
+    undrawnMarks,
   };
 }
 

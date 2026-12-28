@@ -169,6 +169,17 @@ async function openRunner() {
   return view;
 }
 
+/**
+ * A margin of a person's own, set in Uniform: it goes along to Per side, which
+ * opens at 0 when Uniform was left as it was (since 2026-12-28).
+ */
+const SET = 30;
+function setUniform(value: number) {
+  fireEvent.change(screen.getByLabelText("All sides in pt"), {
+    target: { value: String(value) },
+  });
+}
+
 function chooseMode(name: "Uniform" | "Per side") {
   fireEvent.click(
     within(screen.getByRole("radiogroup", { name: "Crop mode" })).getByRole(
@@ -257,6 +268,7 @@ describe("Crop PDF · crop on the rendered page", () => {
 
   it("dragging an edge in Per side moves that margin, and the download loses it", async () => {
     await openRunner();
+    setUniform(SET);
     chooseMode("Per side");
     await sheet();
     await screen.findByRole(
@@ -268,13 +280,13 @@ describe("Crop PDF · crop on the rendered page", () => {
     drag("Top edge", 0, 10);
     expect(screen.getByRole("slider", { name: "Left edge" })).toHaveAttribute(
       "aria-valuenow",
-      String(START + 100),
+      String(SET + 100),
     );
     const lost = await cropAndRead();
-    expect(lost.left).toBeCloseTo(START + 100, 6);
-    expect(lost.top).toBeCloseTo(START + 20, 6);
-    expect(lost.right).toBeCloseTo(START, 6);
-    expect(lost.bottom).toBeCloseTo(START, 6);
+    expect(lost.left).toBeCloseTo(SET + 100, 6);
+    expect(lost.top).toBeCloseTo(SET + 20, 6);
+    expect(lost.right).toBeCloseTo(SET, 6);
+    expect(lost.bottom).toBeCloseTo(SET, 6);
   }, 20_000);
 
   it("in Uniform an edge moves every side, as the one slider shows", async () => {
@@ -294,6 +306,7 @@ describe("Crop PDF · crop on the rendered page", () => {
 
   it("an edge is a slider: the arrow keys move it a point, Shift ten", async () => {
     await openRunner();
+    setUniform(SET);
     chooseMode("Per side");
     const handle = await screen.findByRole(
       "slider",
@@ -301,10 +314,10 @@ describe("Crop PDF · crop on the rendered page", () => {
       { timeout: WAIT_MS },
     );
     fireEvent.keyDown(handle, { key: "ArrowUp" });
-    expect(handle).toHaveAttribute("aria-valuenow", String(START + 1));
+    expect(handle).toHaveAttribute("aria-valuenow", String(SET + 1));
     fireEvent.keyDown(handle, { key: "ArrowDown", shiftKey: true });
-    expect(handle).toHaveAttribute("aria-valuenow", String(START - 9));
-    expect((await cropAndRead()).bottom).toBeCloseTo(START - 9, 6);
+    expect(handle).toHaveAttribute("aria-valuenow", String(SET - 9));
+    expect((await cropAndRead()).bottom).toBeCloseTo(SET - 9, 6);
   }, 20_000);
 
   // Review of 5e22e05b: ArrowUp/ArrowRight always ADDED margin, so on the top
@@ -313,6 +326,7 @@ describe("Crop PDF · crop on the rendered page", () => {
   // see. Now each edge moves the way the arrow points on screen.
   it("the arrow keys move the top and right edges the way they point", async () => {
     await openRunner();
+    setUniform(SET);
     chooseMode("Per side");
     const top = await screen.findByRole(
       "slider",
@@ -322,18 +336,18 @@ describe("Crop PDF · crop on the rendered page", () => {
     fireEvent.keyDown(top, { key: "ArrowDown" }); // down the page: inward
     fireEvent.keyDown(top, { key: "ArrowDown" });
     fireEvent.keyDown(top, { key: "ArrowUp" }); // back up: outward
-    expect(top).toHaveAttribute("aria-valuenow", String(START + 1));
+    expect(top).toHaveAttribute("aria-valuenow", String(SET + 1));
     const right = screen.getByRole("slider", { name: "Right edge" });
     fireEvent.keyDown(right, { key: "ArrowLeft", shiftKey: true }); // inward
     fireEvent.keyDown(right, { key: "ArrowRight" }); // outward
-    expect(right).toHaveAttribute("aria-valuenow", String(START + 9));
+    expect(right).toHaveAttribute("aria-valuenow", String(SET + 9));
     const left = screen.getByRole("slider", { name: "Left edge" });
     fireEvent.keyDown(left, { key: "ArrowRight" }); // inward
     const lost = await cropAndRead();
-    expect(lost.top).toBeCloseTo(START + 1, 6);
-    expect(lost.right).toBeCloseTo(START + 9, 6);
-    expect(lost.left).toBeCloseTo(START + 1, 6);
-    expect(lost.bottom).toBeCloseTo(START, 6);
+    expect(lost.top).toBeCloseTo(SET + 1, 6);
+    expect(lost.right).toBeCloseTo(SET + 9, 6);
+    expect(lost.left).toBeCloseTo(SET + 1, 6);
+    expect(lost.bottom).toBeCloseTo(SET, 6);
   }, 20_000);
 });
 

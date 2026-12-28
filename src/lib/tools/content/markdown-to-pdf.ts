@@ -59,6 +59,13 @@ import { formatBytes } from "@/lib/utils";
  *    Bengali and Chinese, which Geist Mono cannot draw, leave one Noto face.
  * markdown-to-pdf-copy.test.ts now holds what the page serves to these.
  *
+ * SUPERSEDED 2026-12-28, history kept: emoji, Arabic and Chinese beside
+ * Bengali no longer stop the conversion. What no face draws leaves an empty
+ * box the result names, and two scripts are drawn in two faces
+ * (`run-faces.test.ts`). And "ż", "→" and Cyrillic no longer move bold,
+ * italic or code out of their faces: the face is chosen word by word
+ * (`markdown-run-faces.test.ts`).
+ *
  * Re-checked by an adversarial pass (2026-09-27, same harness):
  *  - "→" and "✓" route to Noto Sans JP, "ż" and Cyrillic to Noto Sans; each
  *    file still carries exactly one font;
@@ -120,7 +127,7 @@ const MONO_DRAWS = (() => {
 })();
 
 /**
- * Translate PDF target languages whose script this tool refuses outright —
+ * Translate PDF target languages whose script this tool cannot draw —
  * the join of the translator's language list and the refusal table, so a new
  * font pack or a new target language moves this sentence by itself.
  */
@@ -129,7 +136,7 @@ const REFUSED_TRANSLATIONS = TRANSLATE_LANGUAGES.map(
 ).filter((name) => UNSUPPORTED_SCRIPTS.some((entry) => entry.name === name));
 const REFUSED_TRANSLATIONS_SENTENCE =
   REFUSED_TRANSLATIONS.length > 0
-    ? ` A translation into ${listOf(REFUSED_TRANSLATIONS, "or")} is refused here, because this tool cannot draw ${REFUSED_TRANSLATIONS.length > 1 ? "those scripts" : "that script"}.`
+    ? ` A translation into ${listOf(REFUSED_TRANSLATIONS, "or")} comes out as empty boxes here, because this tool cannot draw ${REFUSED_TRANSLATIONS.length > 1 ? "those scripts" : "that script"}.`
     : "";
 
 /** The runner's default source name when nothing was loaded from disk. */
@@ -146,7 +153,7 @@ const content: ToolContent = {
     "Turn a .md file or pasted Markdown into a clean PDF with headings, lists, quotes, code, tables and web links — typeset in your browser, never uploaded.",
 
   intro: [
-    "Paste Markdown into the editor or drop in a .md, .markdown or .mdown file, and pdf.xyz typesets it as a US Letter PDF with real, selectable text. For Western European text, # headings are bold and step down in size from level 1 to level 6; list items are indented, nested ones further; > quotes are italic with an accent bar running down their left side; and fenced code is set in a monospaced face, under its language tag when it has one. The foot of each page shows its number and the total page count, and the file name without its extension appears small at the top of page one and becomes the PDF's document title.",
+    "Paste Markdown into the editor or drop in a .md, .markdown or .mdown file, and pdf.xyz typesets it as a PDF on A4, US Letter or US Legal pages with real, selectable text. For Western European text, # headings are bold and step down in size from level 1 to level 6; list items are indented, nested ones further; > quotes are italic with an accent bar running down their left side; and fenced code is set in a monospaced face, under its language tag when it has one. The foot of each page shows its number and the total page count, and the file name without its extension appears small at the top of page one and becomes the PDF's document title.",
     `The whole conversion runs in your browser tab, so there is no upload: the Markdown never leaves your device. Sources can be up to ${MAX_SOURCE_MB} MB, counted in UTF-8 bytes, which means Chinese, Japanese or Korean text reaches the cap in fewer characters than English.`,
     "This is a clean document renderer, not a GitHub-style web page engine. For Western European text, in paragraphs, list items, quotes and table cells, bold text is set in the bold face, italics in the oblique face, text that is both bold and italic in the bold oblique face, and backtick code in the monospaced face on a light grey wash; headings keep their one bold face. Emphasis adds to the text around it: inside a quote, which is italic, italics are set upright and bold text in the bold oblique face, and italics in a table's bold header row are set in the bold oblique face too. A link prints as its label followed by the address in parentheses. A web or email address (http, https or mailto) is printed in blue and underlined and opens when the label or address is clicked, in a paragraph, list item, quote, heading or table cell. A relative link such as docs/setup.md prints in the text colour and does not open. Images are not embedded; the alt text and URL, or the URL alone when there is no alt text, stand in their place. Tables are drawn as ruled grids, a --- rule becomes a thin line, and YAML front matter at the top is kept visible as a code block.",
   ],
@@ -154,11 +161,11 @@ const content: ToolContent = {
   useCases: [
     {
       title: "Hand a README to someone who does not read Markdown",
-      body: `Drop a repository's ${README_SOURCE} and download ${README_DOWNLOAD}: install steps and fenced code samples on printable pages, ready to attach to an email or ticket. A badge prints as its alt text followed by the image and link addresses, a screenshot with no alt text as its bare address, and an HTML <img> the same way, while HTML comments stay hidden. READMEs often carry emoji, and one colour emoji stops the conversion, so strip those first.`,
+      body: `Drop a repository's ${README_SOURCE} and download ${README_DOWNLOAD}: install steps and fenced code samples on printable pages, ready to attach to an email or ticket. A badge prints as its alt text followed by the image and link addresses, a screenshot with no alt text as its bare address, and an HTML <img> the same way, while HTML comments stay hidden. READMEs often carry emoji: a colour emoji prints as an empty box, and the result names each one.`,
     },
     {
       title: "Typeset an AI chat answer",
-      body: "Many chat assistants format replies in Markdown. Paste one into the editor and the pound signs, list markers, triple backticks and pipe tables become headings, bullets, code blocks and ruled tables instead of stray symbols. Delete colour emoji such as ✅ or 🚀 first, since one stops the conversion.",
+      body: "Many chat assistants format replies in Markdown. Paste one into the editor and the pound signs, list markers, triple backticks and pipe tables become headings, bullets, code blocks and ruled tables instead of stray symbols. A colour emoji such as ✅ or 🚀 prints as an empty box, so delete those first if you do not want the boxes.",
     },
     {
       title: "Print notes in Bengali or Korean",
@@ -180,31 +187,35 @@ const content: ToolContent = {
       body: `The figure on the Markdown content heading row reads “chars” followed by the size; the ${MAX_SOURCE_MB} MB limit is measured in bytes, not characters, and a file over it is turned away as it loads.`,
     },
     {
+      title: "Pick the paper",
+      body: "Page size starts on A4, or on US Letter if your browser's language is set for a country that uses it. Press another size to change it.",
+    },
+    {
       title: "Click Create PDF",
-      body: "While the button reads “Creating PDF…” the pages are laid out in your browser, after fetching the fonts the text needs first when it goes beyond the Western European set. An empty box, text over the limit, characters no bundled font can draw, or two scripts no single bundled font draws together stop it with a message saying which.",
+      body: "While the button reads “Creating PDF…” the pages are laid out in your browser, after fetching the fonts the text needs first when it goes beyond the Western European set. If the box is empty or the text is over the limit, a message says so.",
     },
     {
       title: "Download PDF",
-      body: `The “PDF created” panel shows the file's size. The download is named after the loaded file, so ${README_SOURCE} saves as ${README_DOWNLOAD}; text pasted before any file was loaded saves as ${PASTED_DOWNLOAD}. Once a file has been loaded, its name stays attached even if you replace the text in the box.`,
+      body: `The “PDF created” panel shows the file's size, and names any character the PDF shows as an empty box. The download is named after the loaded file, so ${README_SOURCE} saves as ${README_DOWNLOAD}; text pasted before any file was loaded saves as ${PASTED_DOWNLOAD}. Once a file has been loaded, its name stays attached even if you replace the text in the box.`,
     },
   ],
 
   faqs: [
     {
       q: "Is my Markdown uploaded to a server?",
-      a: `No. Parsing, layout and PDF writing all happen in your browser. Besides the tool's own code, the only other thing it may fetch is font data from pdf.xyz's own server, when your text or file name goes beyond the Western European set: a Noto face for the text, from ${FONT_SIZE_RANGE}, plus the ${MONO_PACK_SIZE} monospace face for code when that face can draw every character, and another face only if the first cannot shape every character. Those requests name a font and carry none of your document.`,
+      a: `No. Parsing, layout and PDF writing all happen in your browser. Besides the tool's own code, the only other thing it may fetch is font data from pdf.xyz's own server, when your text or file name goes beyond the Western European set: a Noto face for the text, from ${FONT_SIZE_RANGE}, the ${MONO_PACK_SIZE} monospace face for code and for signs such as →, and another face only where those cannot draw every character. Those requests name a font and carry none of your document.`,
     },
     {
       q: "Does it support tables, images and GitHub-flavored Markdown?",
       a: "Mostly. The converter lays out # headings and underlined (=== or ---) headings; - * + and numbered lists, with nested items indented under their parent; > quotes; ``` and ~~~ fences and four-space indented code; ---, *** or ___ rules, drawn as a thin line; and GitHub-flavored pipe tables, drawn as a ruled grid with a shaded header row and the column alignment you set. YAML front matter at the top prints as a code block, and images print as their alt text and address instead of being embedded. Strikethrough markers are removed without drawing a line, and task-list boxes print as [ ] or [x]. Raw HTML reads as a browser shows it: a <!-- comment --> is hidden, <br> starts a new line, an <img> prints its alt text and address, a link tag its text and address, a video, audio, iframe or embed tag its address, and a checkbox [ ] or [x]; a <script>, <style> or <template> is hidden with its content, other HTML tags are left out with the text between them kept, and entities such as &amp;, &eacute; or &copy; print as the character. Reference links ([text][ref]) print like any other link, footnotes ([^1]) print as numbers with their notes after a rule at the end, and two trailing spaces or a trailing backslash break the line. A quote keeps the lists, quotes and paragraphs inside it, and a GitHub [!NOTE] callout prints its title. Underscores inside words are left alone, so snake_case_name prints as typed, and backtick code keeps every character. A numbered list counts up from its first number, as GitHub does, so items typed 1. 1. 1. print as 1, 2, 3.",
     },
     {
-      q: "Why was my Markdown refused with an emoji or script error?",
-      a: "Colour emoji such as ✅, ⭐ or 😀 are pictures, not letters, and no emoji font is bundled, so a document containing one is refused rather than converted with gaps. A few symbols that also exist as plain characters, such as ✓ and ☀, are drawn in black from a Noto face instead. The same refusal applies to a script pdf.xyz has no font for, right-to-left scripts it would otherwise draw backwards, and text mixing two scripts no single bundled font covers, such as Chinese with Bengali. The message names the characters or scripts involved; remove them and click Create PDF again.",
+      q: "Why does my PDF have empty boxes where I had emoji?",
+      a: "Colour emoji such as ✅, ⭐ or 😀 are pictures, not letters, and no emoji font is bundled. The rest of the document is drawn, an empty box stands in place of each one, and a note on the result names them and counts them. A few symbols that also exist as plain characters, such as ✓ and ☀, are drawn in black from a Noto face instead. The letters of a script pdf.xyz has no font for, such as Thai, become boxes too, and so do right-to-left scripts such as Arabic, which it would otherwise draw backwards. Two scripts that need different fonts, such as Chinese and Bengali, can stand in one document.",
     },
     {
       q: "Which alphabets can it draw?",
-      a: `The bundled fonts cover ${SCRIPTS}. Western European text uses the PDF's built-in fonts, with bold, oblique and monospaced faces. One character outside that set anywhere in the text or the file name, even a Polish ż or an arrow such as →, moves the body text to a single regular-weight Noto face: headings then differ by size only, quotes are upright, and inline bold and italics print in that same face, though links still open when clicked. Code stays in a monospaced face as long as that face can draw every character in the document, which it does for ${MONO_DRAWS}; one character it cannot draw, such as Greek, ✓, Bengali, Chinese, Japanese or Korean, sets the code in the Noto face too.`,
+      a: `The bundled fonts cover ${SCRIPTS}. Words in Western European letters use the PDF's built-in fonts, with bold, oblique and monospaced faces, and they keep those faces in a document that has other letters too. A word with a letter outside that set, even a Polish ż, prints in a regular-weight Noto face, because no bundled font has bold or italic letters for it: a heading in such letters differs by size only, a quote in them is upright, and a note on the result names the words that lost their bold or italic. Where one Noto face has all the letters of such a document, its plain text is set in that face throughout. A sign such as → does not change the words around it, and links still open when clicked. Code stays monospaced: in one bundled face where that face can draw every character in the document, which it does for ${MONO_DRAWS}, and otherwise in the PDF's built-in monospaced face, with a character that face lacks set in a Noto face.`,
     },
     {
       q: "Is the text searchable, and can a long line overflow?",
@@ -212,7 +223,7 @@ const content: ToolContent = {
     },
     {
       q: "Can I change the page size, fonts or margins?",
-      a: "No. Every document uses US Letter pages with fixed margins and type styles, and there is no title field. The title and the small header on page one come from the loaded file's name, so rename the file before loading it to change them; text pasted before any file was loaded is titled “document”.",
+      a: "The page size, yes: press A4, US Letter or US Legal under Page size before you click Create PDF. It starts on the paper of your browser's region. The margins and type styles are fixed, and there is no title field. The title and the small header on page one come from the loaded file's name, so rename the file before loading it to change them; text pasted before any file was loaded is titled “document”.",
     },
   ],
 

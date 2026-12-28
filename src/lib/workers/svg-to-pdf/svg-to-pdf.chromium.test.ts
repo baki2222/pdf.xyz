@@ -136,6 +136,19 @@ const REFUSED: Record<string, [string | Uint8Array, RegExp]> = {
     svg('<path d="M0 0h90v90z" fill="#fff"/>'),
     /only white shapes/,
   ],
+  // At its start there is nothing, however soon after it something is.
+  "fades.svg": [
+    svg(
+      `<g opacity="0">${INK}<animate attributeName="opacity" to="1" dur="50ms" fill="freeze"/></g>`,
+    ),
+    /starts empty/,
+  ],
+  "faded.svg": [
+    svg(
+      `<style>@keyframes in{from{opacity:0}}path{animation:in 50ms}</style>${INK}`,
+    ),
+    /starts empty/,
+  ],
   "linked.svg": [
     svg('<image href="https://example.com/a.png" width="90" height="90"/>'),
     /links to.*a\.png.*don't fetch/,
@@ -679,8 +692,54 @@ describe.skipIf(!BIN)(
           `<marker id="m">${'<path d="M0 0h1v1z"/>'.repeat(99)}</marker><path d="M0 0${LONG_LINE}v9z"/>`,
         ),
         "itself.svg": svg(`${INK}<g id="g"><use href="#g"/>${INK}</g>`),
+        // A rule for everything holds for parts that have no style of their own.
+        "every.svg": svg(
+          `<style>@keyframes in{to{opacity:0}}*{animation:in 1s}</style><metadata/><sodipodi:view xmlns:sodipodi="urn:x"/><math xmlns="http://www.w3.org/1998/Math/MathML"/>${INK}`,
+        ),
       };
       expect(refusal(await convert(fine))).toBe("it was converted");
+    });
+
+    it("prints the start of an animation, however late the page is printed", async () => {
+      const moving = SVG_CORPUS.filter((s) => s.still !== undefined);
+      expect(moving.map((s) => s.name)).toEqual([
+        "smil-animation",
+        "css-animation",
+        "animation-clocks",
+      ]);
+      const late: number[] = [];
+      const printer = createDrawingPrinter(
+        {
+          withBrowser: (signal, work) =>
+            runner.withBrowser(signal, (cdp, stage) => {
+              const send = cdp.send.bind(cdp);
+              /** The page's own clock, in seconds. */
+              const now = async (sessionId?: string) => {
+                await send("Performance.enable", {}, sessionId);
+                const { metrics } = await send<{
+                  metrics: { name: string; value: number }[];
+                }>("Performance.getMetrics", {}, sessionId);
+                return metrics.find((m) => m.name === "Timestamp")!.value;
+              };
+              cdp.send = (async (method, params, sessionId) => {
+                if (method === "Page.printToPDF") {
+                  const from = await now(sessionId);
+                  // Each picture is a frame, and every frame moves what moves.
+                  while ((await now(sessionId)) - from < 0.4)
+                    await send("Page.captureScreenshot", {}, sessionId);
+                  late.push((await now(sessionId)) - from);
+                }
+                return send(method, params, sessionId);
+              }) as typeof cdp.send;
+              return work(cdp, stage);
+            }),
+        },
+        { maxOutputBytes: 1e6 },
+      );
+      const { lines } = await proveDrawings({ printer }, runner, moving);
+      expect(late).toHaveLength(moving.length);
+      expect(lines.filter((l) => !l.startsWith("ok "))).toEqual([]);
+      expect(lines).toHaveLength(moving.length);
     });
 
     it("answers a drawing that ends the browser's page, as too much memory does", async () => {

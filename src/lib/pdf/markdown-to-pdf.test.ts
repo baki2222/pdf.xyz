@@ -26,6 +26,7 @@ import {
   validateMarkdownInput,
   type MarkdownBlock,
 } from "./markdown-to-pdf";
+import { TEXT_PAGE_SIZES } from "./text-page-options";
 import { embedDrawingFont } from "./unicode-font";
 import { PdfEngineError } from "./engine";
 import { proveGlyphs, useNodeFontSource } from "@/tests/unicode-fonts";
@@ -1210,6 +1211,47 @@ describe("every drawn line stays inside the text column", () => {
     expect(onPage).toContain(LONG_URL);
     expect(onPage).toContain(LONG_TOKEN);
   });
+
+  // The page was US Letter alone until 2026-12-28; the column follows it now.
+  it.each(TEXT_PAGE_SIZES.map((s) => [s.id, s.size] as const))(
+    "holds on %s, and the text, the rules and the page numbers use its width",
+    async (pageSize, size) => {
+      const bytes = await markdownToPdf(
+        `${EDGE_DOCUMENT}\n\n---\n\n`.repeat(4),
+        {
+          title: "x".repeat(200),
+          pageSize,
+        },
+      );
+      const doc = await PDFDocument.load(bytes);
+      expect(doc.getPageCount()).toBeGreaterThan(1);
+      for (const page of doc.getPages()) expect(page.getSize()).toEqual(size);
+      const runs = await drawnRuns(bytes);
+      expect(outOfBounds(runs)).toEqual([]);
+      const right = size.width - MARGIN;
+      const ends = runs.map((run) => run.x + run.width);
+      // The page number stands on the right margin, and a long word reaches
+      // to within one letter of it.
+      const number = runs.find((run) => /^1 \/ \d+$/.test(run.text))!;
+      expect(number.x + number.width).toBeCloseTo(right, 1);
+      expect(
+        Math.max(...ends.filter((_, i) => runs[i] !== number)),
+      ).toBeGreaterThan(right - 12);
+      const lines = doc
+        .getPages()
+        .map((_, i) => contentOf(doc, i))
+        .join("\n");
+      const ruleEnds = [...lines.matchAll(/([\d.]+) [\d.]+ l\s+S\b/g)].map(
+        (m) => Number(m[1]),
+      );
+      expect(ruleEnds.some((x) => Math.abs(x - right) < 0.01)).toBe(true);
+      // The first line starts one margin from the top of this page.
+      const top = Math.max(
+        ...runs.filter((run) => run.size > 9).map((run) => run.y),
+      );
+      expect(top).toBeGreaterThan(size.height - MARGIN - 40);
+    },
+  );
 
   it("holds for every Markdown file in the repository", async () => {
     const corpus = await renderedCorpus();

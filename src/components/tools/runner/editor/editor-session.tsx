@@ -44,6 +44,7 @@ import {
 import {
   editorReducer,
   hasEdits,
+  holdsWork,
   withTyped,
   initialEditorState,
   removedLinks,
@@ -247,7 +248,7 @@ function EditorSession({
   const edited = hasEdits(withTyped(state), pdf.pageCount);
   // Placed but not yet applied, the edits are lost by leaving; applied,
   // they are in the result.
-  useUnsavedGuard(edited && !result, "your edits");
+  useUnsavedGuard(holdsWork(state, pdf.pageCount) && !result, "your edits");
   // What this edit takes out of a signed file, which decides how it is saved.
   const removals = appendsToSigned(pdf)
     ? removalsIn(
@@ -455,16 +456,26 @@ function EditorSession({
                 )}
                 <RunReason reason={empty ? config.emptyReason : null}>
                   {(describedBy) => (
-                    <RunButton
-                      onClick={onApply}
-                      busy={busy}
-                      describedBy={describedBy}
-                      disabled={empty}
-                      busyLabel="Applying…"
+                    <div
+                      className="contents"
+                      // The box being typed in keeps the focus: losing it
+                      // closes it, which moves this button from under the
+                      // press. `onApply` finishes the box.
+                      onMouseDown={(e) => {
+                        if (state.editing) e.preventDefault();
+                      }}
                     >
-                      <FileDown className="size-4" aria-hidden />
-                      Apply &amp; download
-                    </RunButton>
+                      <RunButton
+                        onClick={onApply}
+                        busy={busy}
+                        describedBy={describedBy}
+                        disabled={empty}
+                        busyLabel="Applying…"
+                      >
+                        <FileDown className="size-4" aria-hidden />
+                        Apply &amp; download
+                      </RunButton>
+                    </div>
                   )}
                 </RunReason>
               </div>

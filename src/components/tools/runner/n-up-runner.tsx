@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { SinglePdfRunner, type SinglePdfBatch } from "./single-pdf-runner";
+import { OwnerPasswordDoor } from "./owner-password-door";
 import { BookletRunner } from "./n-up/booklet-host";
 import { lazyPanel } from "./lazy-panel";
 import { useToolRun } from "./tool-context";
@@ -56,15 +57,24 @@ const batch = (props: SinglePdfBatch) => <NUpBatch {...props} />;
 function NUpSheetsRunner() {
   nUp.useIntent();
   return (
-    <SinglePdfRunner
-      hint="One or more PDFs · pages laid out on sheets locally in your browser"
-      batch={batch}
-      handoffSlug="n-up-pdf"
+    <OwnerPasswordDoor
+      tool="n-up-pdf"
       toolName="Multiple Pages per Sheet"
-      prepare={nUp.prepare}
+      editor={(pdf, reset) => <nUp.Panel pdf={pdf} onReset={reset} />}
     >
-      {(pdf, reset) => <nUp.Panel pdf={pdf} onReset={reset} />}
-    </SinglePdfRunner>
+      {(errorAside, editor) => (
+        <SinglePdfRunner
+          hint="One or more PDFs · pages laid out on sheets locally in your browser"
+          batch={batch}
+          handoffSlug="n-up-pdf"
+          toolName="Multiple Pages per Sheet"
+          prepare={nUp.prepare}
+          errorAside={errorAside}
+        >
+          {editor}
+        </SinglePdfRunner>
+      )}
+    </OwnerPasswordDoor>
   );
 }
 

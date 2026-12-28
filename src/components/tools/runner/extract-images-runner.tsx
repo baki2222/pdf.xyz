@@ -46,6 +46,7 @@ import {
   grantAllows,
 } from "./restricted-grant";
 import { lazyPart } from "../lazy-part";
+import { OwnedPdf, OwnerPdfRefusal } from "./owner-password-parts";
 
 /** Cap on how many image previews render in the grid; the ZIP still holds all. */
 const PREVIEW_LIMIT = 24;
@@ -98,6 +99,7 @@ export function ExtractImagesRunner() {
         tool="extract-images"
         toolName="Extract Images"
         writesPdf={false}
+        onReset={() => setOwned(null)}
       >
         <ExtractImagesEditor pdf={owned} onReset={() => setOwned(null)} />
       </OwnedPdf>
@@ -136,20 +138,6 @@ export function ExtractImagesRunner() {
     </SinglePdfRunner>
   );
 }
-
-/**
- * The owner-password field, its refusal and the opened file's note
- * (`./owner-password-pdf`, over `./owner-password`), fetched only when a
- * refusal draws or the field has opened a file.
- */
-const OwnerPdfRefusal = dynamic(
-  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnerPdfRefusal)),
-  { loading: () => null },
-);
-const OwnedPdf = dynamic(
-  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnedPdf)),
-  { loading: () => null },
-);
 
 /**
  * Reading the images changes nothing in the PDF, so the password that opens

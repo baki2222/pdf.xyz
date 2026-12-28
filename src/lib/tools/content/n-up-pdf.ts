@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { OWNER_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
 import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
 import { N_UP_COUNTS, N_UP_RTL_LABEL, N_UP_SHEETS } from "@/lib/pdf/n-up";
 import { SETTINGS_BATCH_TOOLS, batchLimitsSentence } from "@/lib/batch/tools";
@@ -74,7 +75,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Is my PDF uploaded to put several pages on one sheet?",
-      a: "No. The sheets are made in your browser tab and saved on your device; the PDF is not sent to pdf.xyz.",
+      a: `No. The sheets are made in your browser tab and saved on your device; the PDF is not sent to pdf.xyz. That holds for an encrypted PDF too: it is stopped as it opens, and the ${OWNER_PASSWORD_LABEL} field under the message takes its owner (permissions) password, checked in your browser and never uploaded. The sheets are a new file that can't carry its author's encryption, so they have no password or restrictions. The password that only opens the PDF is enough only when its author set no restrictions.`,
     },
     {
       q: "Is the text still sharp and searchable on the sheets?",
@@ -82,7 +83,7 @@ const content: ToolContent = {
     },
     {
       q: "What happens to links, form fields and comments?",
-      a: "Anything set to print is drawn onto the sheet as it prints (a comment or stamp set to show on screen only is left off, as printing the original would leave it), so a filled form or a stamp looks the same on paper, including a value filled in by a tool that left the drawing to the viewer (a value that has no drawing of its own and cannot be drawn here, such as Bengali in a form whose font lacks it, is named on the result instead), but they stop being interactive: a link on a sheet does not open and a field cannot be edited. Keep the original for anything that has to stay clickable.",
+      a: "A filled form, a stamp or a comment set to print is drawn onto the sheet as it prints; one set to show on screen only is left off, as printing the original would leave it. A form value stored without a drawing is drawn here when its font has the letters. A comment stored without one, such as a highlight that the app left for the reader to draw, is not. The result says which values and comments were left off this way. Nothing stays interactive: a link on a sheet does not open and a field cannot be edited. Keep the original for anything that has to stay clickable.",
     },
     {
       // Pinned by src/lib/pdf/n-up-structure.test.ts (audit n-up-pdf#5): the

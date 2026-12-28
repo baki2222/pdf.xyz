@@ -26,6 +26,7 @@ import {
   instrumented,
   regExpsIn,
   slowOn,
+  stepsOn,
 } from "@/tests/regex-meter";
 import { samplesOf } from "@/tests/regex-samples";
 import { discoverWorkerSpawnSites, rel, REPO_ROOT } from "@/tests/spawn-sites";
@@ -210,6 +211,33 @@ describe("the meter itself", () => {
     ["a whole number", String.raw`^-?\d+(?:\.\d+)?$`],
   ])("passes %s", (_, source) => {
     expect(slowOn(literal(source))).toBeNull();
+  });
+
+  // Not slow, and said to be on 2026-12-28 in a CI run that had made much code
+  // before: V8 had stopped optimising, and each takes many more steps then.
+  it.each([
+    [
+      "a day and a month",
+      String.raw`^\d{1,2}[ ./-]?x\p{L}*\.?(?:[ ./-]?\d{2,4})?$`,
+      "iu",
+    ],
+    ["a month and a day", String.raw`^x\p{L}*\.? \d{1,2}(?:,? \d{4})?$`, "iu"],
+    ["signs before a capital", String.raw`^[^\p{L}\p{N}]*\p{Lu}`, "u"],
+    ["words, one at a time", "[^ ]+(?: [^ ]+)*", ""],
+    ["a comment, or all that is left", String.raw`<!--[\s\S]*?(?:-->|$)`, ""],
+  ])("passes %s", (_, source, flags) => {
+    expect(slowOn({ source, flags, sticky: false })).toBeNull();
+  });
+
+  it("finds a start that reads far and matches little: the next one reads it again", () => {
+    expect(slowOn(literal("a(?=[^b]*b)|a"))).not.toBeNull();
+  });
+
+  it("counts in the one state of V8 that nothing run before can change", () => {
+    // Optimised, as in a new process, this is one step however long the text is.
+    expect(
+      stepsOn(String.raw`<!--[\s\S]*?(?:-->|$)`, "", "<!--".repeat(300)),
+    ).toBeGreaterThan(1_200);
   });
 
   it("tells work that doubles, or is shared out three ways, from work that is only too much", () => {

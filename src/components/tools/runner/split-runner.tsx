@@ -51,6 +51,7 @@ import {
 } from "./runner-kit";
 import { RunBar } from "./run-bar";
 import { FileHeader, SinglePdfRunner } from "./single-pdf-runner";
+import { OwnerPasswordDoor } from "./owner-password-door";
 import type { LoadedPdf } from "./use-single-pdf";
 import { useZipDownload } from "./use-zip-download";
 import { NoSelectableTextNote } from "./no-text-note";
@@ -102,13 +103,22 @@ export const NAME_PATTERN_NOTE = `Leave it empty for the usual names. ${SPLIT_NA
 
 export function SplitRunner() {
   return (
-    <SinglePdfRunner
-      hint="One PDF · it stays on your device"
-      handoffSlug="split-pdf"
+    <OwnerPasswordDoor
+      tool="split-pdf"
       toolName="Split PDF"
+      editor={(pdf, reset) => <SplitEditor pdf={pdf} onReset={reset} />}
     >
-      {(pdf, reset) => <SplitEditor pdf={pdf} onReset={reset} />}
-    </SinglePdfRunner>
+      {(errorAside, editor) => (
+        <SinglePdfRunner
+          hint="One PDF · it stays on your device"
+          handoffSlug="split-pdf"
+          toolName="Split PDF"
+          errorAside={errorAside}
+        >
+          {editor}
+        </SinglePdfRunner>
+      )}
+    </OwnerPasswordDoor>
   );
 }
 

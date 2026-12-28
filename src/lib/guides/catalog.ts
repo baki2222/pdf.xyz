@@ -42,6 +42,10 @@ import {
 import { HYBRID_WORKER_STEP } from "@/lib/tools/processing";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { PDF_OPEN_PASSWORD_LABEL } from "@/lib/jobs/pdf-open-password";
+import {
+  OWNER_PASSWORD_LABEL,
+  PDF_PASSWORD_LABEL,
+} from "@/lib/pdf/owner-password-copy";
 import { OCR_LANGUAGES, MAX_OCR_LANGUAGES } from "@/lib/jobs/ocr";
 import {
   TRANSLATE_OCR_CHARGE_SENTENCE,
@@ -1027,6 +1031,8 @@ const PNG_SHOT_FIT_PAGE_IN = inchesOf(
   imagePageLayout(PNG_SHOT_W, PNG_SHOT_H, {
     ...DEFAULT_IMAGE_PAGE_OPTIONS,
     pageSize: "fit",
+    // What the tool shows there until a margin is chosen (2026-12-28).
+    margin: "none",
   }).pageWidth,
 );
 const PNG_MAX_PAGE_IN = MAX_PAGE_SIDE_PT / PT_PER_INCH;
@@ -1593,7 +1599,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-08",
+    updated: "2026-12-28",
   },
   {
     // ONE guide for the intent, from two lanes: L07 wrote this slug for the
@@ -1841,7 +1847,7 @@ export const guides: Guide[] = [
         id: "what-it-changes",
         heading: "What Edit PDF changes, and what it leaves alone",
         body: [
-          "Edit PDF adds, and with Edit text it retypes the PDF's own text, by the line or by the paragraph: what you retype is removed from the page and written anew, and everything you did not touch stays exactly where it is. A retyped paragraph wraps inside its own width; the text below it does not move. The pages are kept, not redrawn, so the original text stays selectable just as it was.",
+          "Edit PDF adds, and with Edit text it retypes the PDF's own text, by the line or by the paragraph: what you retype is removed from the page and written anew, and the rest of the page stays where it is. Only the words that come after a longer one on the same line move along. A retyped paragraph wraps inside its own width; the text below it does not move. The pages are kept, not redrawn, so the original text stays selectable just as it was.",
           "When you apply your edits, text, pictures, shapes and marks are written into the page itself. In the downloaded file they are part of the page, not a comment or a separate object that someone can move or delete in their PDF viewer. Links and form fields are the exception: they are saved as real links and fillable fields, so a reader can click and fill them.",
           "Highlights, drawings, notes, shapes and lines can be the exception too: choose Save markups as comments beside Apply & download, and each is saved as a standard PDF annotation that other PDF apps list as a comment and let you select, edit or delete. Whiteout and redaction are always written into the page, because a cover saved as a comment could simply be deleted.",
           "The page list beside the pages turns, inserts, deletes and reorders pages; everything placed on a page moves with it. Pages you do not change there keep their order, size and rotation.",
@@ -1901,7 +1907,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-12-27",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-create-a-fillable-pdf-form",
@@ -2008,7 +2014,7 @@ export const guides: Guide[] = [
     steps: [
       "Open the Fill Forms tool.",
       "Pick the PDF form from your device. It stays there — the tool runs in your browser, and the file never leaves your device.",
-      "Type your answers into the form's text fields.",
+      "Type your answers into the form's text fields. The page beside them marks the box you are filling.",
       "Set the choice fields: check the checkboxes that apply, pick one option in each radio group, and choose values from any dropdowns and lists.",
       "Run the tool in your browser to write your answers into the PDF.",
       "Save the completed PDF to your device.",
@@ -2073,7 +2079,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-28",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-sign-a-pdf",
@@ -2512,7 +2518,7 @@ export const guides: Guide[] = [
       "Open the Delete Pages tool.",
       "Pick the PDF you want to trim — it stays on your device the whole time.",
       "Click each page you want to delete. Hold Shift and click to select a whole run of pages at once.",
-      "Or type the pages as a list, such as 1-3, 5, and press Select.",
+      "Or type the pages as a list, such as 1-3, 5: they are ticked as you type.",
       "Delete the selected pages. At least one page has to stay, so the tool will not remove every page.",
       "Download the trimmed PDF.",
     ],
@@ -2522,7 +2528,7 @@ export const guides: Guide[] = [
         heading: "Three ways to select pages",
         body: [
           "Clicking a thumbnail selects that page, and clicking it again deselects it. Holding Shift while you click selects every page between the one you touched last and this one — the quick way to clear out a run of pages at the end of a scan. When a thumbnail is too small to tell a blank page or a repeat from its neighbours, the enlarge button in the tile's top corner opens the page large, with Previous page and Next page to step through and Select page to mark it.",
-          `Typing is faster in a long document. Enter single pages and ranges separated by commas — 1-3, 5 selects pages one to three and page five — and press Select. A range can be left open: 10- runs from page ten to the end. To delete every other page, press Even pages for 2, 4, 6 and so on, or Odd pages for 1, 3, 5 and so on.`,
+          `Typing is faster in a long document. Enter single pages and ranges separated by commas — 1-3, 5 selects pages one to three and page five — and they are ticked as you type. A range can be left open: 10- runs from page ten to the end. To delete every other page, press Even pages for 2, 4, 6 and so on, or Odd pages for 1, 3, 5 and so on.`,
           "Select all, Clear, Invert, Odd pages and Even pages work on the whole selection. Invert flips it — every selected page becomes unselected and every other page becomes selected — which helps when it is easier to pick the pages you want to keep.",
         ],
       },
@@ -2560,7 +2566,7 @@ export const guides: Guide[] = [
       },
       {
         question: "How do I delete every other page?",
-        answer: `Press Even pages to select pages 2, 4, 6 and so on, or Odd pages for 1, 3, 5 and so on, and Delete removes them. For another pattern, type the pages as a list — for example ${EVERY_OTHER_PAGE_EXAMPLE} — and press Select.`,
+        answer: `Press Even pages to select pages 2, 4, 6 and so on, or Odd pages for 1, 3, 5 and so on, and Delete removes them. For another pattern, type the pages as a list — for example ${EVERY_OTHER_PAGE_EXAMPLE} — and they are ticked as you type.`,
       },
       {
         question: "How large can the PDF be?",
@@ -2568,7 +2574,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-12-06",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-convert-markdown-to-pdf",
@@ -2607,7 +2613,7 @@ export const guides: Guide[] = [
         id: "the-page",
         heading: "What the PDF looks like",
         body: [
-          `${MARKDOWN_PAGE_FACT} There is no page-size or margin setting.`,
+          `${MARKDOWN_PAGE_FACT} The margins and fonts cannot be changed.`,
           `Sources can be up to ${MAX_SOURCE_MB} MB. For plain notes without any Markdown, Text to PDF paginates the text as it is; to go the other way, PDF to Markdown turns a PDF's selectable text back into Markdown.`,
         ],
       },
@@ -2625,7 +2631,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I choose the page size?",
-        answer: `No. ${MARKDOWN_PAGE_FACT}`,
+        answer: `Yes. ${MARKDOWN_PAGE_FACT}`,
       },
       {
         question: "Does Markdown to PDF work offline?",
@@ -2633,7 +2639,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-11-17",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-redact-a-pdf",
@@ -3152,7 +3158,8 @@ export const guides: Guide[] = [
         id: "what-edit-text-changes",
         heading: "What Edit text changes in the file",
         body: [
-          "Edit text works on the text the PDF really contains. When you apply, the line or paragraph you retyped is taken out of the page's content and your words are drawn where it began, so a search or a copy of the saved file finds the new words, not the old ones. Text you did not touch stays as it was, and stays selectable.",
+          "Edit text works on the text the PDF really contains. When you apply, the line or paragraph you retyped is taken out of the page's content and your words are drawn where it began, so a search or a copy of the saved file finds the new words, not the old ones. Text you did not touch stays selectable.",
+          "Words that are longer than the old ones move the rest of their line along, on the page you see and in the saved file. The next column of a table stays where it is. When the line has no room, nothing moves, and the editor tells you that your words run over the ones after them, so you can shorten them before you apply. An underline that the file draws as a line of its own does not move with the words over it.",
           "Your words are set in the text's own font when that font can write every character you typed. When it cannot, the closest standard font is used instead, or a Noto font for other alphabets, and the editor tells you which one while you type, so changed text can look slightly different from its neighbours.",
           "A retyped line stays one line, so keep it close to the length of what it replaces, or retype the paragraph instead.",
         ],
@@ -3173,6 +3180,7 @@ export const guides: Guide[] = [
         body: [
           "Find & replace searches the words of every page as they currently read, so an edit you have already made is searched as edited. Match case narrows the search to the exact capitalisation, and the arrows step to the previous or next match.",
           "Replace changes the match you are on; Replace all changes every match. Either is a normal Edit text edit, so the old words are removed from the file when you apply, and each Replace, or one Replace all, is a single step that Undo takes back.",
+          "A longer replacement moves the rest of its line along. If some lines have no room for it, a note above Apply & download counts them and takes you to each one.",
         ],
       },
       {
@@ -3212,7 +3220,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-12-27",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-add-a-watermark-to-a-pdf",
@@ -3996,7 +4004,7 @@ export const guides: Guide[] = [
         id: "clean-up",
         heading: `${SCAN_ORIGINAL}, ${SCAN_DOCUMENT} or ${SCAN_BW}`,
         body: [
-          `${SCAN_ORIGINAL} keeps the photo's colours, which suits a page with a coloured stamp, a photo or highlighter you need to see. ${SCAN_DOCUMENT} is the starting choice: it makes the page grayscale and stretches the contrast, so off-white paper becomes white and faint print becomes dark, while keeping the grey tones of a pencil note or a signature.`,
+          `${SCAN_ORIGINAL} keeps the photo's colours, which suits a page with a coloured stamp, a photo or highlighter you need to see. ${SCAN_DOCUMENT} is the starting choice: it makes the page grayscale, lifts the shaded parts and stretches the contrast, so off-white paper and paper in a light shadow become white and faint print becomes dark, while keeping the grey tones of a pencil note or a signature.`,
           `${SCAN_BW} turns every pixel pure black or pure white and gives the smallest file, which makes it the best choice for typed text. Each pixel is compared with the brightness of the area around it rather than with one fixed level, so a shadow across one corner of the paper still reads as paper instead of turning black.`,
           `The Clean-up choice sets every page. Each page in the Pages list also has its own Clean-up list, so a page with a coloured stamp can stay ${SCAN_ORIGINAL} among pages of typed text; pressing a Clean-up choice again sets every page once more.`,
         ],
@@ -4044,7 +4052,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-30",
-    updated: "2026-12-22",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-edit-pdf-metadata",
@@ -5421,7 +5429,7 @@ export const guides: Guide[] = [
       `Open the ${nameOf("extract-pages")} tool.`,
       "Pick the PDF, or drop it on the dashed area. It stays on your device, and a grid of page thumbnails fills in.",
       "Click each page you want to keep. Hold Shift and click to select a whole run of pages at once.",
-      "Or type the pages as a list, such as 1-3, 5, and press Select.",
+      "Or type the pages as a list, such as 1-3, 5: they are ticked as you type.",
       "Press the button under the pages to build the new file on your device. It counts your selection, so it reads Extract 4 pages when four are chosen.",
       "Press Download PDF to save the new file, or Start over to load another document.",
     ],
@@ -5431,7 +5439,7 @@ export const guides: Guide[] = [
         heading: "Ways to select pages",
         body: [
           "Clicking a thumbnail selects that page, and clicking it again deselects it. Holding Shift while you click selects every page between the one you touched last and this one.",
-          `In a long document, typing is faster. Enter single pages and ranges separated by commas, such as 1-3, 5, and press Select. A range can be left open: 8- runs from page eight to the end. To keep every other page, press Odd pages for 1, 3, 5 and so on, or Even pages for 2, 4, 6 and so on. Typing a list replaces the current selection, and you can fine-tune it by clicking thumbnails afterwards.`,
+          `In a long document, typing is faster. Enter single pages and ranges separated by commas, such as 1-3, 5, and they are ticked as you type. A range can be left open: 8- runs from page eight to the end. To keep every other page, press Odd pages for 1, 3, 5 and so on, or Even pages for 2, 4, 6 and so on. Typing a list replaces the current selection, and you can fine-tune it by clicking thumbnails afterwards.`,
           "Select all, Clear, Invert, Odd pages and Even pages change the whole selection at once. Invert is handy when it is easier to click the few pages you do not want: select those, press Invert, and extract the rest.",
         ],
       },
@@ -5478,7 +5486,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-06",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-summarize-a-pdf",
@@ -5739,11 +5747,11 @@ export const guides: Guide[] = [
       },
       {
         question: "Can it convert a password-protected PDF?",
-        answer: `Not one that needs a password to open: it stops while loading and asks you to unlock it first. ${nameOf("unlock-pdf")} removes the password if you know it, but it runs on our secure server rather than in your browser. A PDF that opens without a password and only restricts printing or copying converts like any other.`,
+        answer: `Yes, if you know the password. A PDF that needs one to open stops while loading, with a ${PDF_PASSWORD_LABEL} field under the message. Type the password there: it is checked in your browser and stays on your device. If the author also restricted the PDF, it has to be the owner password. A PDF that opens without a password and only restricts printing or copying converts like any other.`,
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-06",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-convert-pdf-to-text",
@@ -5944,7 +5952,7 @@ export const guides: Guide[] = [
       `Open the ${nameOf("annotate-pdf")} tool.`,
       "Drop your PDF on the panel that says “Drop your PDF here, or browse”, or click it to choose the file. Its pages appear in a scrolling view, with Highlight already selected in the toolbar.",
       "Press on the first word you want to mark and drag to the last. A single click on a word marks that word; on a scanned page, the drag draws a box, and a click drops a short bar you can stretch afterwards.",
-      `To change the colour, use Colour in the panel beside the page; Opacity starts at ${HIGHLIGHT_OPACITY_PCT}%. With nothing selected, these set the next highlight; to change one already on the page, choose Select, click it, and the panel sets that one. With Select you can also drag a highlight to move it, or drag a handle to resize it.`,
+      `To change the colour, use Colour in the panel beside the page; Opacity starts at ${HIGHLIGHT_OPACITY_PCT}%. With nothing selected, these set the next highlight; to change one already on the page, click it, and the panel sets that one. Highlight stays chosen after each mark, so you can go on to the next words; Select or the Esc key ends it. On a phone, slide your finger along the words to mark them; up or down scrolls the page. With Select you can also drag a highlight to move it, or drag a handle to resize it.`,
       "Under “Highlights, drawings, notes and shapes”, beside Apply & download, keep Flatten into the page, or choose to save markups as comments instead.",
       `Press Apply & download. The copy downloads at once, named after your file: report.pdf becomes ${ANNOTATED_EXAMPLE_OUT}. Under Annotated PDF ready, Download annotated PDF saves it again.`,
     ],
@@ -5954,7 +5962,7 @@ export const guides: Guide[] = [
         heading: "Flattened into the page, or saved as comments",
         body: [
           "Flatten into the page, the choice selected to start, draws each highlight into the page itself, with its colour multiplied over the words so they stay readable. It shows in every viewer and printout, the original text stays selectable, and nothing becomes an image. The cost is that it cannot be taken out later except with an editor that changes page content, so keep the original if you may want an unmarked copy.",
-          "Saving markups as comments writes each highlight as a standard PDF highlight annotation instead. A highlight made by selecting text keeps exactly the lines you selected. A box drawn by dragging from a spot with no text is saved as the whole area you drew, just as the page showed it, including any space beside or between the lines and any chart or picture inside it. Where the box lies over lines of text, it is split into one piece per line, so other PDF apps can tell which words it marks. Over a picture of text, such as a scanned page, the whole highlight stays the box you drew. Other PDF apps list it as a comment and let you select, edit or delete it; there are no reply threads here.",
+          "Saving markups as comments writes each highlight as a standard PDF highlight annotation instead. A highlight made by selecting text keeps exactly the lines you selected. A box drawn by dragging where no text is level with your pointer is saved as the whole area you drew, just as the page showed it, including any space beside or between the lines and any chart or picture inside it. Where the box lies over lines of text, it is split into one piece per line, so other PDF apps can tell which words it marks. Over a picture of text, such as a scanned page, the whole highlight stays the box you drew. Other PDF apps list it as a comment and let you select, edit or delete it; there are no reply threads here.",
         ],
       },
       {
@@ -6006,7 +6014,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-29",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-chat-with-a-pdf",
@@ -6144,7 +6152,7 @@ export const guides: Guide[] = [
         id: "layouts-to-check",
         heading: "Layouts to check by hand",
         body: [
-          "Three layouts trip the detector: two tables side by side on the same rows come out as one wide table, a cell that wraps in the first column ends its table early, and a centred one-line note directly under a table can be taken as its last row. A one-line subheading set in a table's first column also ends it, so a sectioned table can come back as several. Merged header cells are not rebuilt.",
+          "Three layouts trip the detector: two tables side by side on the same rows come out as one wide table, a cell that wraps in the first column can end its table early where the rows are printed as close together as the lines of a cell, and a centred one-line note directly under a table can be taken as its last row. A one-line subheading set in a table's first column also ends it, so a sectioned table can come back as several. Merged header cells are not rebuilt.",
           `Each page is read on its own, so by default a table that runs over three pages comes out as at least one table per page, with any header row the PDF repeats on each page repeated in each sheet. Tick ${COMBINE_TABLES_LABEL} before you press Extract tables to get one sheet, ${COMBINED_SHEET_NAME}, and one ${COMBINED_CSV_NAME}: a part on the next page that starts with the same header row is joined to the part before it, and the repeated header is left out.`,
         ],
       },
@@ -6180,7 +6188,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-22",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-convert-pdf-to-markdown",
@@ -6214,7 +6222,7 @@ export const guides: Guide[] = [
         heading: "What structure you get",
         body: [
           `The file name, minus its extension, becomes the # title. In a PDF of more than one page, each page that has text gets its own ## Page heading with its page number, unless you untick “Start each page with a Page heading”. ${MD_PAGE_HEADINGS_HINT}`,
-          `Within a page, lines that wrap are joined back into sentences, and a word hyphenated at a line end is rejoined. A new paragraph starts where the gap between two lines is more than ${PARAGRAPH_GAP_RATIO} times the spacing of a paragraph's wrapped lines, where a line is indented like a first line, or where the text moves back up the page to a new column without a sentence running on across it. A page with no wrapped line gives no spacing to measure and can arrive as one paragraph.`,
+          `Within a page, lines that wrap are joined back into sentences, and a word hyphenated at a line end is rejoined. A new paragraph starts where the gap between two lines is more than ${PARAGRAPH_GAP_RATIO} times the spacing of a paragraph's wrapped lines, where a line is indented like a first line, where the line above stopped with room to spare for the next word, or where the text moves back up the page to a new column without a sentence running on across it. So the lines of an address or a signature mostly stay apart. Where nothing on the page shows how wide the column is, short lines can still run together.`,
           `A short line set at least ${MD_HEADING_PCT}% larger than the body text becomes a heading, larger sizes ranking higher; one longer than ${HEADING_MAX_CHARS} characters or ending in a full stop, comma or semicolon stays ordinary text. A short line set wholly in bold at the body size, with space above and below it and a paragraph of ordinary text after it, becomes a heading at the lowest level; a bold label over a short value, such as “Total due” over an amount, stays bold text. Words in a bold or italic font come out as **bold** and *italic*. Lines that start with -, *, +, a number, or a bullet character such as • stay list items.`,
           `A link whose address starts with ${MD_LINK_SCHEMES} becomes a Markdown link over the words it covers, such as [setup guide](https://example.com/guide); a link to a page inside the PDF keeps its words only.`,
           `With “Leave out repeated headers and footers” ticked: ${MD_REPEATED_HINT}`,
@@ -6272,7 +6280,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-27",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-add-a-header-and-footer-to-a-pdf",
@@ -6410,7 +6418,7 @@ export const guides: Guide[] = [
         heading: "Fonts, columns and other scripts",
         body: [
           `Western European text is set in Courier, one of the fonts PDF readers supply themselves, so nothing is fetched or embedded. ${monospaceClaimSentence()} Where Courier cannot draw a character but that face can, as with Polish or Russian letters, the monospace face is fetched from pdf.xyz's own site and embedded, so columns lined up with spaces stay lined up as long as each line fits the page width.`,
-          `Any other character, in the text or in a shown heading, moves the whole body to a proportional Noto face, and space-aligned columns then stop lining up. The scripts the bundled faces draw are ${DRAWN_SCRIPTS}. ${RTL_REFUSED} text and emoji stop the conversion with an explanation, and so does a mix of scripts that need different fonts, such as Chinese and Bengali in one file. Nothing is swapped for a placeholder.`,
+          `Any other character, in the text or in a shown heading, moves the whole body to a proportional Noto face, and space-aligned columns then stop lining up. The scripts the bundled faces draw are ${DRAWN_SCRIPTS}. Where a file mixes scripts that need different fonts, such as Chinese and Bengali, each part is set in a face that has it. An emoji, or a letter in a script with no font here, such as ${RTL_REFUSED}, prints as an empty box, and the result names those characters and counts them.`,
         ],
       },
       {
@@ -6439,7 +6447,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Which languages come out correctly?",
-        answer: `Western European text, and text in ${DRAWN_SCRIPTS}, gets a font that can draw it. ${RTL_REFUSED} text and emoji are refused with an explanation, and so is any script without a bundled font; the message shows the characters it could not draw.`,
+        answer: `Western European text, and text in ${DRAWN_SCRIPTS}, gets a font that can draw it. ${RTL_REFUSED} letters and emoji print as empty boxes, and so does any script without a bundled font; the result names the characters it could not draw and how many there are.`,
       },
       {
         question: "Why do the accented letters in my file look wrong?",
@@ -6448,7 +6456,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-06",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-prepare-a-pdf-for-others-to-sign",
@@ -6726,7 +6734,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-29",
+    updated: "2026-12-28",
   },
   // HTML to PDF: an HTML FILE (or code saved as one), never a URL — that is
   // how-to-convert-a-webpage-to-pdf. Read off the worker: the upload is
@@ -7084,8 +7092,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I split a password-protected PDF?",
-        answer:
-          "No. A PDF that needs a password to open is refused, and so is one that opens without a password but whose author restricted changes. Remove the protection first, with the password, and then split the unprotected copy.",
+        answer: `Yes, with its owner (permissions) password. A PDF that needs a password to open is stopped as it loads, and so is one that opens without a password but whose author restricted changes. Type the owner password in the ${OWNER_PASSWORD_LABEL} field under the message; it is checked in your browser and stays on your device. The split PDF has no password or restrictions. The password that only opens the PDF is enough only when its author set no restrictions.`,
       },
       {
         question: "Does it work on pages that are rotated?",
@@ -7103,7 +7110,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-11-01",
-    updated: "2026-11-22",
+    updated: "2026-12-28",
   },
   // OCR PDF's "Straighten crooked pages" (#262): OCRmyPDF --deskew, read off
   // ocr-native.ts, jobs/ocr.ts and ocr-worker-panel.tsx. Only pages with no

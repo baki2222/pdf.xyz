@@ -22,6 +22,8 @@ export interface EmbeddedSourcePages {
    * have a widget with no stored appearance to bake: left off the output.
    */
   undrawnFields: string[];
+  /** The kind of each comment that prints but has no drawing: left off too. */
+  undrawnMarks: string[];
 }
 
 /**
@@ -60,13 +62,26 @@ export async function embedSourcePages(
   const optionalContent = ocProperties
     ? import("./optional-content")
     : undefined;
+  // Only a file with a form fetches the code that draws its answers.
+  const autoText = source.catalog.lookupMaybe(
+    lib.PDFName.of("AcroForm"),
+    lib.PDFDict,
+  )
+    ? import("./auto-text")
+    : undefined;
   const marks = ocProperties ? markGroups(lib, ocProperties) : [];
   // Values a viewer draws from /V alone get an appearance to bake first.
-  const undrawnFields = drawFieldValues(lib, source, repairFieldTree);
+  const undrawnFields = drawFieldValues(
+    lib,
+    source,
+    repairFieldTree,
+    (await autoText)?.drawFieldIn,
+  );
   // A page with no content stream draws nothing; it still takes its place.
+  const undrawnMarks: string[] = [];
   const drawable = pages
     .map((page, index) => {
-      bakeAnnotationAppearances(lib, page, "print");
+      undrawnMarks.push(...bakeAnnotationAppearances(lib, page, "print"));
       return { page, index };
     })
     .filter(({ page }) => page.node.Contents() !== undefined);
@@ -97,7 +112,7 @@ export async function embedSourcePages(
       { ocProperties, copier: reachedGroups(lib, source, out, marks) },
     ]);
   }
-  return { byIndex, undrawnFields };
+  return { byIndex, undrawnFields, undrawnMarks };
 }
 
 /** The private key a source group carries through `embedPages`, then loses. */

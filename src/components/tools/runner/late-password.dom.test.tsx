@@ -130,6 +130,13 @@ const TOOLS = [
     OWNER_PASSWORD_BUTTON,
     OWNER_OPENED_NOTE["extract-pages"],
   ],
+  // Through `./owner-password-door`, which three more tools share.
+  [
+    "split-pdf",
+    OWNER_PASSWORD_LABEL,
+    OWNER_PASSWORD_BUTTON,
+    OWNER_OPENED_NOTE["split-pdf"],
+  ],
 ] as const;
 
 describe.each(TOOLS)("%s", (slug, label, button, note) => {

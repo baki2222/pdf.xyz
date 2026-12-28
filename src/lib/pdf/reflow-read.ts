@@ -4,6 +4,7 @@
  * the links to places inside the document, the bookmarks, the title, author
  * and language, and the pictures.
  */
+import { answeredFields } from "./form-answers";
 import { awaitPdfjsDocument, loadPdfjs } from "./pdfjs";
 import type { LinkWords, PdfToMarkdownInput } from "./pdf-to-markdown";
 import { linkWords, readPdfForMarkdown } from "./pdf-to-markdown-read";
@@ -158,24 +159,14 @@ export async function readForReflow(
   const places: PicturePlace[] = [];
   const placeLinks: PlaceLink[][] = [];
   const bookmarks: ReflowBookmark[] = [];
-  const answered = new Set<unknown>();
+  const answered = answeredFields();
   let facts: DocumentFacts = { title: null, author: null, language: null };
 
   const read = await readPdfForMarkdown(bytes, loadReader, {
     page: async (page, items, pageNumber, annotations) => {
       placeLinks[pageNumber - 1] = [];
+      answered.add(annotations);
       for (const annotation of annotations) {
-        const { fieldName, fieldValue } = annotation as {
-          fieldName?: unknown;
-          fieldValue?: unknown;
-        };
-        // An unticked box's value is "Off"; a list's is an array.
-        if (
-          annotation.subtype === "Widget" &&
-          fieldValue &&
-          !["", "Off"].includes(String(fieldValue).trim())
-        )
-          answered.add(fieldName);
         const { dest } = annotation as { dest?: unknown };
         if (annotation.subtype !== "Link" || !dest) continue;
         if (found.length >= MAX_PLACE_LINKS) break;
@@ -226,7 +217,7 @@ export async function readForReflow(
   const losses: ReflowLosses = {
     unreadLetters: text.text.match(NO_LETTER)?.length ?? 0,
     orderInDoubt: (text.text.match(REORDERED)?.length ?? 0) >= REORDERED_MIN,
-    formAnswers: answered.size,
+    formAnswers: answered.count,
   };
   const base = { text, placeLinks, bookmarks, facts, losses };
   if (!wanted || !text.hasText)

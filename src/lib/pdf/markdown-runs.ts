@@ -1,6 +1,7 @@
-import type { PDFFont, PDFPage, RGB as PdfLibRGB } from "pdf-lib";
+import type { PDFPage, RGB as PdfLibRGB } from "pdf-lib";
 import type { PdfLibModule } from "./pdf-lib";
 import { breakToFit } from "./break-to-fit";
+import { drawTextIn, type TextFont } from "./text-wrap";
 
 /**
  * Markdown to PDF's styled inline text: runs of bold, italic and code, and
@@ -57,12 +58,12 @@ export function hasStyledRuns(runs: readonly InlineRun[]): boolean {
 }
 
 export interface RunFonts {
-  body: PDFFont;
-  bold: PDFFont;
-  italic: PDFFont;
+  body: TextFont;
+  bold: TextFont;
+  italic: TextFont;
   /** Bold and italic at once (`***text***`, `**_text_**`). */
-  boldItalic: PDFFont;
-  mono: PDFFont;
+  boldItalic: TextFont;
+  mono: TextFont;
 }
 
 /**
@@ -76,11 +77,12 @@ export interface RunFonts {
  * upright there. Until backlog #24 there was no bold-italic face at all and
  * bold won: `***both***` came out bold and upright everywhere.
  *
- * On the Unicode path every face is the same Noto Regular, so whichever face
- * this picks draws the same as today (markdown-to-pdf's page scopes bold and
- * italics to Western European text for that reason).
+ * In a document with other letters each of these fonts still draws in its own
+ * face the words that face has, and the rest in a regular Noto face, which it
+ * reports (`embedRunFonts`, 2026-12-28). Until then all of them were one Noto
+ * Regular there.
  */
-function fontFor(style: number, fonts: RunFonts, base: PDFFont): PDFFont {
+function fontFor(style: number, fonts: RunFonts, base: TextFont): TextFont {
   if (style & CODE) return fonts.mono;
   if (!(style & (BOLD | ITALIC))) return base;
   if ((style & BOLD) !== 0 && (style & ITALIC) !== 0) return fonts.boldItalic;
@@ -96,7 +98,7 @@ function fontFor(style: number, fonts: RunFonts, base: PDFFont): PDFFont {
 /** One piece of a drawn line: text in one face, with its link if any. */
 export interface Segment {
   text: string;
-  font: PDFFont;
+  font: TextFont;
   style: number;
   href?: string;
   width: number;
@@ -115,7 +117,7 @@ interface Piece extends Segment {
 export function wrapRuns(
   runs: readonly InlineRun[],
   fonts: RunFonts,
-  base: PDFFont,
+  base: TextFont,
   maxWidth: number,
   size: number,
 ): Segment[][] {
@@ -126,7 +128,7 @@ export function wrapRuns(
   let word: Piece[] = [];
   let pendingSpace: Piece | null = null;
 
-  const measure = (text: string, font: PDFFont) =>
+  const measure = (text: string, font: TextFont) =>
     font.widthOfTextAtSize(text, size);
   const push = (segment: Segment) => {
     const last = line.at(-1);
@@ -143,6 +145,8 @@ export function wrapRuns(
     }
     width += segment.width;
   };
+  const firstWidth = (piece: Piece) =>
+    measure(Array.from(piece.text)[0] ?? "", piece.font);
   const endLine = () => {
     lines.push(line);
     line = [];
@@ -158,6 +162,9 @@ export function wrapRuns(
       push(pendingSpace);
     }
     for (const piece of word) {
+      // Not room for one letter of it: `breakToFit` always takes one, and it
+      // stood past the margin.
+      if (line.length && firstWidth(piece) > maxWidth - width) endLine();
       if (piece.width <= maxWidth - width) {
         push(piece);
         continue;
@@ -256,7 +263,7 @@ export function drawSegments(
         color: lib.rgb(...CODE_WASH_RGB),
       });
     }
-    page.drawText(segment.text, {
+    drawTextIn(page, segment.text, {
       x,
       y: at.y,
       size: at.size,

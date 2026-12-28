@@ -34,6 +34,7 @@ import {
 import type { FoundText } from "@/lib/pdf/redact-find";
 import { formatPageNumbers, PageRangeError } from "@/lib/pdf/ranges";
 import { RedactFindPanel } from "./redact-find-panel";
+import { EditPdfLink } from "./edit-pdf-link";
 import { downloadBytes } from "@/lib/pdf/browser";
 import { buttonVariants } from "@/components/ui/button";
 import { cn, formatBytes } from "@/lib/utils";
@@ -354,6 +355,7 @@ export function RedactEditor({
 
       <RedactFindPanel
         bytes={pdf.bytes}
+        drawNote={<DrawOnPageNote file={pdf.file} />}
         found={found}
         chosen={chosen}
         onFound={addFound}
@@ -375,6 +377,7 @@ export function RedactEditor({
           </span>
         }
       >
+        <DrawOnPageNote file={pdf.file} />
         <div className="border-line bg-wash rounded-panel flex flex-col gap-4 border p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-muted text-xs">
@@ -602,6 +605,22 @@ export function RedactEditor({
         </div>
       </RunBar>
     </div>
+  );
+}
+
+/**
+ * Areas are typed here as numbers; a box is drawn on the page in Edit PDF
+ * (finding forms-4, 2026-12-28).
+ */
+function DrawOnPageNote({ file }: { file: File }) {
+  return (
+    <p className="text-muted text-sm">
+      To draw a box on the page itself, use Redact in Edit PDF: it removes the
+      text and picture pixels under the box.{" "}
+      <EditPdfLink file={file} fromSlug="redact-pdf">
+        Open it in Edit PDF
+      </EditPdfLink>
+    </p>
   );
 }
 

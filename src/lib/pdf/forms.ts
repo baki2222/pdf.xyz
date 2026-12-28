@@ -10,10 +10,18 @@ import {
   PDFOptionList,
   PDFRadioGroup,
   PDFSignature,
+  PDFString,
   PDFTextField,
+  adjustDimsForRotation,
+  cleanText,
+  defaultTextFieldAppearanceProvider,
+  layoutCombedText,
+  lineSplit,
+  reduceRotation,
   type PDFField,
   type PDFFont,
 } from "pdf-lib";
+import { drawFieldIn, drawMissingFields, type AutoTextLib } from "./auto-text";
 import {
   drawFieldText,
   embedFieldFaces,
@@ -52,6 +60,8 @@ export type FormFieldType =
 export interface FormFieldInfo {
   /** The field's fully-qualified AcroForm name (its identity for filling). */
   name: string;
+  /** What the form itself calls the field for a person (`/TU`), if it does. */
+  label?: string;
   type: FormFieldType;
   /** A stable, human-facing label for the widget kind (e.g. "List box"). */
   widgetLabel: string;
@@ -225,9 +235,26 @@ function optionFor(
 type FieldInk = PDFFont | FieldFaces;
 const isFaces = (ink: FieldInk): ink is FieldFaces => Array.isArray(ink);
 
+/** What `auto-text.ts` needs of pdf-lib. */
+const AUTO_TEXT_LIB: AutoTextLib = {
+  PDFDict,
+  PDFDropdown,
+  PDFHexString,
+  PDFName,
+  PDFOptionList,
+  PDFString,
+  PDFTextField,
+  adjustDimsForRotation,
+  cleanText,
+  defaultTextFieldAppearanceProvider,
+  layoutCombedText,
+  lineSplit,
+  reduceRotation,
+};
+
 /** Draw a field's appearance in `ink`, whatever it showed before. */
 function drawIn(field: PDFField, ink: FieldInk): void {
-  if (!isFaces(ink)) field.defaultUpdateAppearances(ink);
+  if (!isFaces(ink)) drawFieldIn(AUTO_TEXT_LIB, field, ink);
   else if (
     field instanceof PDFTextField ||
     field instanceof PDFDropdown ||
@@ -454,6 +481,21 @@ async function settleNeedAppearances(
   form.acroForm.dict.delete(PDFName.of("NeedAppearances"));
 }
 
+/** The words the form holds for a person: the field's `/TU`, else its first box's. */
+function ownLabel(field: PDFField): string | undefined {
+  const key = PDFName.of("TU");
+  for (const dict of [
+    field.acroField.dict,
+    field.acroField.getWidgets()[0]?.dict,
+  ]) {
+    const held = dict?.lookup(key);
+    if (!(held instanceof PDFString || held instanceof PDFHexString)) continue;
+    const words = held.decodeText().replace(/\s+/g, " ").trim();
+    if (words && words !== field.getName()) return words;
+  }
+  return undefined;
+}
+
 /** Build safe, display-ready metadata for a single field. */
 function describeField(field: PDFField): FormFieldInfo {
   const type = classifyField(field);
@@ -464,6 +506,8 @@ function describeField(field: PDFField): FormFieldInfo {
     readOnly: safe(() => field.isReadOnly(), false),
     required: safe(() => field.isRequired(), false),
   };
+  const label = safe(() => ownLabel(field), undefined);
+  if (label) info.label = label;
 
   if (field instanceof PDFTextField) {
     info.text = safe(() => field.getText() ?? "", "");
@@ -830,7 +874,11 @@ export async function applyFormValues(
   if (flattenRequested && fields.length > 0) {
     try {
       const flatDoc = await loadPdf(filledBytes);
-      flatDoc.getForm().flatten();
+      // pdf-lib draws what still lacks a drawing before it flattens, and it
+      // would set an automatic text as large as its box.
+      const flatForm = flatDoc.getForm();
+      drawMissingFields(AUTO_TEXT_LIB, flatForm);
+      flatForm.flatten();
       stampProducer(flatDoc);
       return { ...unflattened, bytes: await flatDoc.save(), flattened: true };
     } catch {

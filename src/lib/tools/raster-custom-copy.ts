@@ -34,3 +34,7 @@ const max = RASTER_CUSTOM_DPI.max;
  * and a US Letter page at about 454, and the result says so."
  */
 export const CUSTOM_DPI_CEILING_SENTENCE = `No side of a page image can be more than ${RASTER_MAX_DEVICE_PX.toLocaleString("en-US")} pixels, so ${max} DPI fits only a page up to ${rasterCapInches(max, RASTER_MAX_DEVICE_PX)} inches long: an A4 page comes out at about ${dpiOnPaper("a4", max)} DPI and a US Letter page at about ${dpiOnPaper("letter", max)}, and the result says so.`;
+
+/** True of every colour mode: `pdf-to-image-dpi.test.ts` reads it back. */
+export const STATED_DPI_SENTENCE =
+  "Each image states the DPI it was made at, so a program that reads it opens the page at its size on paper.";

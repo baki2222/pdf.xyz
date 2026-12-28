@@ -32,7 +32,13 @@ import {
   HandoffProblem,
 } from "./handoff-notice";
 import { useToolHandoff } from "./use-tool-handoff";
-import { TextSourceNotes } from "./text-source-notes";
+import { ResultNotes, TextSourceNotes } from "./text-source-notes";
+import {
+  TEXT_PAGE_SIZES,
+  type TextPageSizeId,
+} from "@/lib/pdf/text-page-options";
+import { regionalChoice, useRegionalPaper } from "../use-regional-paper";
+import { PageSizeChips } from "./text-page-setup";
 import { decodeTextFile, describeDecoding } from "@/lib/text/decode-text-file";
 
 /** One owner for the in-browser source cap: the check and the copy both derive. */
@@ -111,6 +117,12 @@ export function MarkdownToPdfRunner() {
   );
 }
 
+interface Made {
+  bytes: Uint8Array;
+  /** What it does not show as typed, in a sentence each. */
+  notes: string[];
+}
+
 function MarkdownToPdfEditor({
   boxId,
   source,
@@ -126,39 +138,48 @@ function MarkdownToPdfEditor({
   loadError: string | null;
   onClearError: () => void;
 }) {
-  const { busy, error, result, run, reset } = useAsyncRun<Uint8Array>();
+  const { busy, error, result, run, reset } = useAsyncRun<Made>();
+  // The browser region's paper until a chip is pressed, as Text to PDF has it.
+  const regional = useRegionalPaper();
+  const [chosen, setChosen] = useState<TextPageSizeId | null>(null);
+  const pageSize = chosen ?? regionalChoice(TEXT_PAGE_SIZES, regional);
   const characterCount = source.text.length;
   const byteCount = new TextEncoder().encode(source.text).byteLength;
   const filename = markdownPdfOutputName(source.name);
 
   const onRun = () =>
-    run(() =>
-      markdownToPdf(source.text, {
+    run(async () => {
+      const notes: string[] = [];
+      const bytes = await markdownToPdf(source.text, {
         title: source.name.replace(/\.[^/.]+$/, ""),
-      }),
-    );
+        pageSize,
+        onNote: (note) => notes.push(note),
+      });
+      return { bytes, notes };
+    });
 
   if (result) {
     return (
       <ResultPanel
         title="PDF created"
-        summary={`${formatBytes(result.byteLength)} · ${characterCount.toLocaleString()} Markdown characters converted locally`}
+        summary={`${formatBytes(result.bytes.byteLength)} · ${characterCount.toLocaleString()} Markdown characters converted locally`}
         onReset={() => {
           reset();
           onSource({ name: "document.md", text: "" });
           onClearError();
         }}
-        output={outputFile(result, filename)}
+        output={outputFile(result.bytes, filename)}
         onAdjust={reset}
       >
         <button
           type="button"
-          onClick={() => downloadBytes(result, filename)}
+          onClick={() => downloadBytes(result.bytes, filename)}
           className={buttonVariants({ variant: "primary", size: "lg" })}
         >
           <Download className="size-4" aria-hidden />
           Download PDF
         </button>
+        <ResultNotes notes={result.notes} />
       </ResultPanel>
     );
   }
@@ -211,6 +232,8 @@ function MarkdownToPdfEditor({
           />
         </div>
       </RunnerSection>
+
+      <PageSizeChips value={pageSize} onChange={setChosen} disabled={busy} />
 
       {loadError && <ErrorNote message={loadError} />}
       {error && <ErrorNote message={error} />}

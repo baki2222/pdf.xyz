@@ -1840,8 +1840,14 @@ function layoutChunkGzBytes(html: string): number {
  * over each page's first load, main 5370cc73 built on Windows from an
  * empty .next (the weigher's per-chunk sum): create-forms 249,483 B,
  * fill-forms 242,447 B, a difference of 7,036 B.
+ *
+ * RE-ANCHORED 2026-12-28, downwards: Fill Forms names its rows by the printed
+ * labels and shows the page beside them (+2.1 KB of its own), and the editor
+ * Create Fillable Forms loads lost 0.5 KB, so the old base would have let the
+ * builder grow 3.5 KB unseen. Measured the same way on that build:
+ * create-forms 251,069 B, fill-forms 247,522 B, a difference of 3,547 B.
  */
-const CREATE_FORMS_OVER_FILL_FORMS_BASE_B = 249_483 - 242_447;
+const CREATE_FORMS_OVER_FILL_FORMS_BASE_B = 251_069 - 247_522;
 const S2_FIRST_LOAD_ALLOWANCE_B = 307;
 
 describe("Create Fillable Forms' first load: Find fields' 0.3 KB", () => {
@@ -1857,7 +1863,7 @@ describe("Create Fillable Forms' first load: Find fields' 0.3 KB", () => {
     expect(over).toBeGreaterThan(CREATE_FORMS_OVER_FILL_FORMS_BASE_B / 2);
     expect(
       over - CREATE_FORMS_OVER_FILL_FORMS_BASE_B,
-      `Create Fillable Forms grew ${over - CREATE_FORMS_OVER_FILL_FORMS_BASE_B} B gz over Fill Forms since main 5370cc73`,
+      `Create Fillable Forms grew ${over - CREATE_FORMS_OVER_FILL_FORMS_BASE_B} B gz over Fill Forms since 2026-12-28`,
     ).toBeLessThanOrEqual(S2_FIRST_LOAD_ALLOWANCE_B);
   });
 });

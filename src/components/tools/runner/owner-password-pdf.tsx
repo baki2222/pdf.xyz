@@ -2,6 +2,8 @@
 
 import type { ReactNode } from "react";
 import { countDigitalSignatures } from "@/lib/pdf/digital-signatures";
+import { buttonVariants } from "@/components/ui/button";
+import { confirmLeave } from "@/lib/intent/unsaved";
 import type { OwnerPasswordTool } from "@/lib/pdf/owner-password-copy";
 import type { ToolGrant } from "@/lib/pdf/security/open-with-password";
 import {
@@ -111,17 +113,31 @@ export function OwnedPdf({
   tool,
   toolName,
   writesPdf = true,
+  onReset,
   children,
 }: {
   pdf: LoadedPdf;
   tool: OwnerPasswordTool;
   toolName: string;
   writesPdf?: boolean;
+  /** Back to the drop box: the page has no replace target here. */
+  onReset: () => void;
   children: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-4">
       <OwnerOpenedNote tool={tool} owner={!!pdf.protection?.unlocked} />
+      <div>
+        <button
+          type="button"
+          onClick={() => {
+            if (confirmLeave()) onReset();
+          }}
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
+        >
+          Choose another PDF
+        </button>
+      </div>
       {writesPdf && pdf.digitalSignatures > 0 && (
         <SignedInputNotice count={pdf.digitalSignatures} toolName={toolName} />
       )}

@@ -190,6 +190,8 @@ export function MergeRunner() {
     bytes: Uint8Array;
     contentsPages: number;
     blankPages: number;
+    /** What to say of file names not drawn as they are (`name-runs.ts`). */
+    nameNote?: string;
   }>();
   const result = merged?.bytes ?? null;
   const { announce, node: announcer } = useAnnouncer();
@@ -656,6 +658,7 @@ export function MergeRunner() {
     }
     let contentsPages = 0;
     let blankPages = 0;
+    let nameNote: string | undefined;
     // Arrange pages: the files in the order their first pages appear (the
     // engine requires it) and the page order, turns included.
     const payload = view ? view.lib.mergePayload(view.pages) : null;
@@ -665,6 +668,9 @@ export function MergeRunner() {
     const bytes = await mergePdfs(
       list.map((i) => i.bytes),
       {
+        onNameNote: (note) => {
+          nameNote = note;
+        },
         // The defaults are passed as nothing at all, so a merge with no
         // option changed is the merge it always was.
         ...(payload
@@ -695,7 +701,7 @@ export function MergeRunner() {
           : {}),
       },
     );
-    return { bytes, contentsPages, blankPages };
+    return { bytes, contentsPages, blankPages, nameNote };
   };
 
   const totalPages = view
@@ -731,6 +737,11 @@ export function MergeRunner() {
         // differs is said on the receipt.
         expectedPages={outputPages}
       >
+        {merged?.nameNote && (
+          <p role="note" className="w-full max-w-2xl text-sm wrap-anywhere">
+            {merged.nameNote}
+          </p>
+        )}
         <button
           type="button"
           onClick={() =>

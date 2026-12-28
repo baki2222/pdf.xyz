@@ -49,6 +49,7 @@ import { useUnsavedGuard } from "./use-unsaved-guard";
 import { PageTile, TileAction } from "./page-tile";
 import { LazyPageZoomDialog, ZoomButton } from "./page-zoom-lazy";
 import { FileHeader, SinglePdfRunner } from "./single-pdf-runner";
+import { OwnerPasswordDoor } from "./owner-password-door";
 import { usePdfThumbnails } from "./use-pdf-thumbnails";
 import {
   canRedo,
@@ -89,13 +90,22 @@ function nameOf(item: OrganizeItem, capital = true): string {
 
 export function OrganizeRunner() {
   return (
-    <SinglePdfRunner
-      hint="One PDF · reorder, rotate, duplicate, delete, or add blank pages"
-      handoffSlug="organize-pages"
+    <OwnerPasswordDoor
+      tool="organize-pages"
       toolName="Organize Pages"
+      editor={(pdf, reset) => <OrganizeEditor pdf={pdf} onReset={reset} />}
     >
-      {(pdf, reset) => <OrganizeEditor pdf={pdf} onReset={reset} />}
-    </SinglePdfRunner>
+      {(errorAside, editor) => (
+        <SinglePdfRunner
+          hint="One PDF · reorder, rotate, duplicate, delete, or add blank pages"
+          handoffSlug="organize-pages"
+          toolName="Organize Pages"
+          errorAside={errorAside}
+        >
+          {editor}
+        </SinglePdfRunner>
+      )}
+    </OwnerPasswordDoor>
   );
 }
 

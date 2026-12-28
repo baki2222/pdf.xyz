@@ -5,12 +5,38 @@
  * page-setup tables with it — that cost markdown-to-pdf's first load about
  * 1 KB gz when the tables arrived (audit backlog #5).
  */
-import type { PDFFont } from "pdf-lib";
+import type { PDFFont, PDFPage, PDFPageDrawTextOptions } from "pdf-lib";
 import { breakToFit } from "./break-to-fit";
+
+/** All that laying a line out asks of a font. */
+export type MeasuringFont = Pick<PDFFont, "widthOfTextAtSize">;
+
+/** Several faces that measure and draw as one (./run-faces). */
+export interface RunFont extends MeasuringFont {
+  drawRuns(page: PDFPage, text: string, options: PDFPageDrawTextOptions): void;
+}
+
+/** What Text to PDF and Markdown to PDF draw with. */
+export type TextFont = PDFFont | RunFont;
+
+/** `page.drawText`, in one face or in several. */
+export function drawTextIn(
+  page: PDFPage,
+  text: string,
+  {
+    font,
+    ...options
+  }: Omit<PDFPageDrawTextOptions, "font"> & {
+    font: TextFont;
+  },
+): void {
+  if ("drawRuns" in font) font.drawRuns(page, text, options);
+  else page.drawText(text, { ...options, font });
+}
 
 export function wrapTextLine(
   line: string,
-  font: PDFFont,
+  font: MeasuringFont,
   maxWidth: number,
   fontSize: number,
 ): string[] {

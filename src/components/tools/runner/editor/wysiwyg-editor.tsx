@@ -18,7 +18,11 @@ import {
 import { readEditPicture } from "@/lib/pdf/editor/picture-reencode";
 import { MAX_EDIT_IMAGE_BYTES } from "@/lib/pdf/edit";
 import { readEditorDocument } from "@/lib/pdf/editor-export";
-import type { FieldFill, FileField } from "@/lib/pdf/editor/fields";
+import {
+  fillableFileField,
+  type FieldFill,
+  type FileField,
+} from "@/lib/pdf/editor/fields";
 import {
   clampRectToPage,
   clampZoom,
@@ -101,15 +105,21 @@ import {
   textEditFromRun,
   typedOver,
   type FindMatch,
+  type RunStyle,
   type TextRun,
 } from "@/lib/pdf/editor/runs";
-import { CSS_FONT_STACK, needsUnicodeFace } from "@/lib/pdf/editor/text";
+import { restOfLine, writtenWidth } from "@/lib/pdf/editor/line-push";
 import {
+  CSS_FONT_STACK,
+  needsUnicodeFace,
+  standardFontKey,
+} from "@/lib/pdf/editor/text";
+import {
+  isVisibleMark,
   quadsBounds,
   selectTextQuads,
   type GlyphMetric,
-  type TextMarkup,
-} from "@/lib/pdf/editor/markup";
+} from "@/lib/pdf/editor/markup-select";
 import {
   STICKY_ICON,
   STICKY_POPUP_WIDTH,
@@ -144,6 +154,21 @@ import {
   type ParagraphOutline,
   type TextUnit,
 } from "./paragraph-editor";
+import {
+  LinesUnder,
+  OverNotice,
+  OverWarning,
+  usePushedLines,
+  type PushedLines,
+} from "./pushed-lines";
+import {
+  afterPlacing,
+  markPressed,
+  TEXT_MARKUP_TOOLS,
+  touchOf,
+} from "./mark-tools";
+import { FormFillLayer, type PlacedWidget } from "./form-fill-layer";
+import { focusPagesOf, leaveToPages } from "./page-focus";
 import { textEditNote } from "./text-edit-note";
 import { HitArea, ObjectShape } from "./object-svg";
 import { PageCanvas } from "./page-canvas";
@@ -273,16 +298,6 @@ const PLACING: ReadonlySet<Tool> = new Set([
   "field-signature",
 ]);
 
-/** The text-markup tools, and the markup each places (`markup.ts`). */
-const TEXT_MARKUP_TOOLS: ReadonlyMap<Tool, TextMarkup> = new Map<
-  Tool,
-  TextMarkup
->([
-  ["highlight", "highlight"],
-  ["underline", "underline"],
-  ["strikeout", "strikeout"],
-]);
-
 /**
  * A text markup over the words a press at `a` and a release at `b` select
  * on the page's runs — or null when the press is not on text, and the tool
@@ -315,6 +330,35 @@ function markSelectedText(
   };
 }
 
+/** What a click without a drag places: the tool's usual size, around `at`. */
+function makeObjectAt(
+  tool: Tool,
+  page: number,
+  at: Pt,
+  frame: { width: number; height: number },
+  defaults: Defaults,
+  id: string,
+): EditorObject | null {
+  const size = CLICK_SIZE[tool] ?? { width: 100, height: 60 };
+  const rect = {
+    x: Math.max(0, Math.min(at.x - size.width / 2, frame.width - size.width)),
+    y: Math.max(
+      0,
+      Math.min(at.y - size.height / 2, frame.height - size.height),
+    ),
+    ...size,
+  };
+  return makeObject(
+    tool,
+    page,
+    rect,
+    { x: rect.x, y: rect.y },
+    { x: rect.x + rect.width, y: rect.y + rect.height },
+    defaults,
+    id,
+  );
+}
+
 /** What a stroke of the pen, or of the highlighter pen, starts with. */
 function penStyle(defaults: Defaults, marker: boolean) {
   return marker
@@ -324,6 +368,12 @@ function penStyle(defaults: Defaults, marker: boolean) {
 
 /** One click places one of these where it lands (and the tool stays on). */
 const QUICK: ReadonlySet<Tool> = new Set(["date", "initials", "name", "check"]);
+
+/** One click opens one of these where it lands, to be typed in. */
+const TYPED_IN: ReadonlySet<Tool> = new Set(["text", "note", "comment"]);
+
+/** Said after "tap or click a page", for whoever has no pointer. */
+const OR_ENTER = "Or press Enter, then move it with the arrow keys.";
 
 /** A long press (touch) selects what is under the finger, in any tool. */
 const LONG_PRESS_MS = 450;
@@ -624,6 +674,13 @@ export function WysiwygEditor({
     pages: ReadonlySet<number>;
   } | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  /**
+   * A press that picks an item prevents its default, and with it the focus that
+   * the pages would get. The tool button kept it, and Enter was for the button.
+   */
+  const focusPages = useCallback(() => {
+    focusPagesOf(viewport.current);
+  }, []);
   const pageEls = useRef(new Map<number, HTMLDivElement>());
   const drag = useRef<Drag | null>(null);
   const longPress = useRef<{
@@ -702,6 +759,20 @@ export function WysiwygEditor({
     [pages, sourceFrames],
   );
   const pageIds = useMemo(() => pages.map((p) => p.id), [pages]);
+  /**
+   * The file's fields that are drawn as controls, by pdf.js's id: the picture
+   * of a page that has one leaves them all out.
+   */
+  const fillLocked = state.lock !== null && !state.lock.fill;
+  const liveFields = useMemo(
+    () =>
+      fillLocked
+        ? []
+        : fileFields
+            .filter(fillableFileField)
+            .flatMap((f) => f.widgets.flatMap((w) => w.id ?? [])),
+    [fileFields, fillLocked],
+  );
   /** The source page a displayed page draws, or null for a blank one. */
   const sourceOf = useCallback(
     (index: number) => pages[index]?.source ?? null,
@@ -953,6 +1024,33 @@ export function WysiwygEditor({
     return out;
   }, [runs, styles, sourceOf]);
 
+  /** A new edit of `run`, with the rest of its line. */
+  const lineEdit = useCallback(
+    (reader: RunStyleReader, run: TextRun, style: RunStyle, text?: string) => {
+      const source = sourceOf(run.page) ?? -1;
+      const frame = frames?.[run.page];
+      return textEditFromRun(
+        newObjectId(),
+        run,
+        style,
+        text,
+        frame &&
+          restOfLine(
+            run,
+            runsRef.current[run.page] ?? [],
+            (r) => reader.style(source, r),
+            frame,
+          ),
+      );
+    },
+    [frames, sourceOf],
+  );
+  const pushed = usePushedLines(state, kit, frames);
+  const pushedRef = useRef(pushed);
+  useLayoutEffect(() => {
+    pushedRef.current = pushed;
+  }, [pushed]);
+
   /** Each edited run's edit, by run key. */
   const editOfRun = useMemo(() => {
     const map = new Map<string, TextEditObject>();
@@ -1067,7 +1165,7 @@ export function WysiwygEditor({
             refused += ms.length;
             continue;
           }
-          const added = textEditFromRun(newObjectId(), run, style, next);
+          const added = lineEdit(reader, run, style, next);
           changes.push({ id: added.id, before: null, after: added, at: at++ });
         }
         replaced += ms.length;
@@ -1088,6 +1186,7 @@ export function WysiwygEditor({
       dispatch,
       find.query,
       find.replacement,
+      lineEdit,
       loadStyles,
       relayParagraph,
       sourceOf,
@@ -1629,15 +1728,16 @@ export function WysiwygEditor({
         dispatch({ type: "tool", tool: "image" });
         dispatch({
           type: "say",
-          message: "Image ready: tap or click a page to place it",
+          message: `Image ready: tap or click a page to place it. ${OR_ENTER}`,
         });
+        focusPages();
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "That image can't be used.",
         );
       }
     },
-    [dispatch, setError],
+    [dispatch, focusPages, setError],
   );
 
   const placePending = useCallback(
@@ -1818,18 +1918,13 @@ export function WysiwygEditor({
         return;
       }
       setRunNotice(null);
-      const id = newObjectId();
+      const base = lineEdit(reader, run, style);
       dispatch({
         type: "startEdit",
-        edit: {
-          id,
-          isNew: true,
-          text: run.str,
-          base: textEditFromRun(id, run, style),
-        },
+        edit: { id: base.id, isNew: true, text: run.str, base },
       });
     },
-    [dispatch, editExisting, loadStyles, sourceOf],
+    [dispatch, editExisting, lineEdit, loadStyles, sourceOf],
   );
 
   /* ------------------------------ pointer ------------------------------ */
@@ -1841,15 +1936,6 @@ export function WysiwygEditor({
     },
     [scale],
   );
-
-  /**
-   * A press that picks an item prevents its default, and with it the focus that
-   * the pages would get. The tool button kept it, and Enter was for the button.
-   */
-  const focusPages = useCallback(() => {
-    if (!viewport.current?.contains(document.activeElement))
-      viewport.current?.focus({ preventScroll: true });
-  }, []);
 
   const onPagePointerDown = useCallback(
     (e: Press, page: number) => {
@@ -2181,7 +2267,7 @@ export function WysiwygEditor({
             markSelectedText(
               d.tool,
               d.page,
-              runsRef.current[d.page] ?? [],
+              (runsRef.current[d.page] ?? []).map(pushedRef.current.run),
               d.start,
               d.current,
               stateRef.current.defaults,
@@ -2231,6 +2317,10 @@ export function WysiwygEditor({
       const d = drag.current;
       drag.current = null;
       if (!d || !frames) return;
+      // Whatever the press was for, the next key is for the pages. Asked of
+      // each case, the pick of a mark, a handle and the pen were forgotten.
+      // A selection box did not prevent its press, which moved the focus.
+      if (d.kind !== "marquee") focusPages();
       const s = stateRef.current;
       setGuides(null);
       const previewOf = (id: string) => d.last?.[id];
@@ -2278,12 +2368,14 @@ export function WysiwygEditor({
               scale >=
             4;
           let obj = previewOf(d.id) ?? null;
-          // A click on a word marks that word.
+          // A click on a word marks that word, and on a mark picks it.
           if (!dragged) {
+            const mark = markPressed(d.tool, s.objects, d.page, d.start);
+            if (mark) return dispatch({ type: "select", ids: [mark.id] });
             obj = markSelectedText(
               d.tool,
               d.page,
-              runsRef.current[d.page] ?? [],
+              (runsRef.current[d.page] ?? []).map(pushedRef.current.run),
               d.start,
               d.start,
               s.defaults,
@@ -2292,33 +2384,22 @@ export function WysiwygEditor({
             );
           }
           if (!dragged && !obj) {
-            const size = CLICK_SIZE[d.tool] ?? { width: 100, height: 60 };
-            const f = frames[d.page]!;
-            const rect = {
-              x: Math.max(
-                0,
-                Math.min(d.start.x - size.width / 2, f.width - size.width),
-              ),
-              y: Math.max(
-                0,
-                Math.min(d.start.y - size.height / 2, f.height - size.height),
-              ),
-              ...size,
-            };
-            obj = makeObject(
+            obj = makeObjectAt(
               d.tool,
               d.page,
-              rect,
-              { x: rect.x, y: rect.y },
-              { x: rect.x + rect.width, y: rect.y + rect.height },
+              d.start,
+              frames[d.page]!,
               s.defaults,
               d.id,
             );
           }
-          if (!obj) return dispatch({ type: "preview", objects: null });
+          // A hand that slid along beside a line leaves a box of a pixel.
+          const unseen =
+            obj?.kind === "highlight" && !obj.quads && !isVisibleMark(obj);
+          if (!obj || unseen)
+            return dispatch({ type: "preview", objects: null });
           commitAdd(obj, `${describeObject(obj).split(" on ")[0]} added`);
-          dispatch({ type: "tool", tool: "select" });
-          dispatch({ type: "select", ids: [obj.id] });
+          afterPlacing(d.tool, obj.id).forEach(dispatch);
           return;
         }
         case "ink": {
@@ -2356,13 +2437,19 @@ export function WysiwygEditor({
         }
       }
     };
+    /** The browser took the finger, to scroll: nothing was marked by it. */
+    const onCancel = () => {
+      if (drag.current?.kind !== "create") return onUp();
+      drag.current = null;
+      dispatch({ type: "preview", objects: null });
+    };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointercancel", onCancel);
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointercancel", onCancel);
     };
   }, [
     dispatch,
@@ -2372,9 +2459,104 @@ export function WysiwygEditor({
     pointIn,
     scale,
     onPagePointerDown,
+    focusPages,
   ]);
 
   /* ------------------------------ keyboard ------------------------------ */
+
+  /**
+   * Enter on the pages with a tool that places by one click: the item goes to
+   * the middle of what is seen, selected, for the arrow keys to move (wave 14,
+   * forms-5). Not the pens, which draw, nor the text markups, which go over
+   * words. False when the chosen tool places nothing this way.
+   */
+  const placeByKey = useCallback((): boolean => {
+    const s = stateRef.current;
+    const view = viewport.current;
+    const byClick =
+      QUICK.has(s.tool) ||
+      TYPED_IN.has(s.tool) ||
+      (s.tool === "image" && !!s.pending) ||
+      s.tool === "signature" ||
+      (PLACING.has(s.tool) && !TEXT_MARKUP_TOOLS.has(s.tool));
+    if (!view || !frames || !byClick) return false;
+    if (s.tool === "signature" && !s.pending) {
+      setSigning(true);
+      return true;
+    }
+    // The page with the most of itself on show, and the middle of that part.
+    const inView = view.getBoundingClientRect();
+    const onScreen = {
+      left: inView.left,
+      right: inView.right,
+      top: Math.max(inView.top, 0),
+      bottom: Math.min(inView.bottom, innerHeight),
+    };
+    const seen = onScreen.bottom - onScreen.top > 40 ? onScreen : inView;
+    let best: { page: number; at: Pt; area: number } | null = null;
+    for (const [page, el] of pageEls.current) {
+      const r = el.getBoundingClientRect();
+      const left = Math.max(r.left, seen.left);
+      const right = Math.min(r.right, seen.right);
+      const top = Math.max(r.top, seen.top);
+      const bottom = Math.min(r.bottom, seen.bottom);
+      const area = Math.max(0, right - left) * Math.max(0, bottom - top);
+      if (area > (best?.area ?? 0))
+        best = {
+          page,
+          area,
+          at: screenToViewer(
+            (left + right) / 2 - r.left,
+            (top + bottom) / 2 - r.top,
+            scale,
+          ),
+        };
+    }
+    if (!best) return false;
+    const { page, at } = best;
+    if (TYPED_IN.has(s.tool)) {
+      const sticky = s.tool === "comment";
+      startText(s.tool === "text" ? "text" : "note", page, at, sticky);
+      return true;
+    }
+    if (QUICK.has(s.tool)) {
+      placeQuick(s.tool, page, at);
+      // Without a name there is nothing to place yet, and it is asked for.
+      if ((s.tool === "initials" || s.tool === "name") && !personName(s))
+        return true;
+    } else if (!placePending(page, at)) {
+      const obj = makeObjectAt(
+        s.tool,
+        page,
+        at,
+        frames[page]!,
+        s.defaults,
+        newObjectId(),
+      );
+      if (!obj) return false;
+      commitAdd(obj, "");
+      dispatch({ type: "tool", tool: "select" });
+      dispatch({ type: "select", ids: [obj.id] });
+    }
+    dispatch({
+      type: "say",
+      // A link's address field takes the focus as the link is placed.
+      message:
+        s.tool === "link"
+          ? "Placed in the middle of the page view. Type its address in the panel."
+          : "Placed in the middle of the page view. The arrow keys move it.",
+    });
+    return true;
+  }, [
+    commitAdd,
+    dispatch,
+    frames,
+    personName,
+    placePending,
+    placeQuick,
+    scale,
+    startText,
+  ]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -2488,6 +2670,15 @@ export function WysiwygEditor({
       const elsewhere =
         active?.closest("button, a, [role]") &&
         !active.closest("[data-object-id], [data-editor-viewport]");
+      if (
+        e.key === "Enter" &&
+        s.selected.length === 0 &&
+        active === viewport.current &&
+        placeByKey()
+      ) {
+        e.preventDefault();
+        return;
+      }
       if (e.key === "Enter" && s.selected.length === 1 && !elsewhere) {
         const obj = s.objects.find((o) => o.id === s.selected[0]);
         if (
@@ -2515,6 +2706,7 @@ export function WysiwygEditor({
     finding,
     nudge,
     pasteObjects,
+    placeByKey,
     seeking,
     signing,
     toggleSeeking,
@@ -2551,6 +2743,7 @@ export function WysiwygEditor({
       onStack={stack}
       pageIds={pageIds}
       refusal={kit?.refusal}
+      over={pushed.over}
     />
   ) : state.tool === "edittext" ? (
     <p className="text-muted text-xs leading-relaxed" data-edit-text-help="">
@@ -2570,7 +2763,8 @@ export function WysiwygEditor({
   ) : (
     <p className="text-muted text-xs leading-relaxed">
       Pick a tool, then tap or click a page to place it. Select an item to move
-      it, resize it from its handles, or change its style here.
+      it, resize it from its handles, or change its style here. With a keyboard,
+      Enter on the pages places it and the arrow keys move it.
     </p>
   );
 
@@ -2625,6 +2819,7 @@ export function WysiwygEditor({
             key: `${field.name}#${k}`,
             field,
             option: w.option,
+            look: w.look,
             rect: {
               x: Math.min(a.x, b.x),
               y: Math.min(a.y, b.y),
@@ -2701,6 +2896,21 @@ export function WysiwygEditor({
       </div>
     ) : null;
 
+  const linesOver = (
+    <OverNotice
+      all={pushed.all}
+      onShow={(edit) => {
+        dispatch({ type: "endEdit" });
+        dispatch({ type: "select", ids: [edit.id] });
+        const slot = layout.slots[edit.page];
+        const el = viewport.current;
+        if (slot && el)
+          el.scrollTo({
+            top: Math.max(0, slot.top + edit.y * scale - el.clientHeight / 3),
+          });
+      }}
+    />
+  );
   const waiting = found?.for === pages && (
     <found.Waiting
       found={found}
@@ -2794,8 +3004,9 @@ export function WysiwygEditor({
               dispatch({ type: "defaults", patch: { person: { name } } });
               dispatch({
                 type: "say",
-                message: `${state.tool === "initials" ? `Initials ${initialsOf(name)}` : "Name"} ready: tap or click a page to place`,
+                message: `${state.tool === "initials" ? `Initials ${initialsOf(name)}` : "Name"} ready: tap or click a page to place it. ${OR_ENTER}`,
               });
+              focusPages();
             }}
           >
             <label htmlFor={askNameId}>
@@ -2833,7 +3044,10 @@ export function WysiwygEditor({
               data-signature-ready=""
               className="border-line bg-panel rounded-panel flex flex-wrap items-center justify-between gap-2 border px-3.5 py-2 text-sm"
             >
-              <span>Tap or click a page to place your signature.</span>
+              <span>
+                <span>Tap or click a page to place your signature.</span>
+                {!narrow && <span className="text-muted"> {OR_ENTER}</span>}
+              </span>
               <button
                 type="button"
                 onClick={() => setSigning(true)}
@@ -2846,17 +3060,20 @@ export function WysiwygEditor({
 
         {signing && (
           <SignaturePanel
-            onClose={() => setSigning(false)}
+            onClose={() => {
+              setSigning(false);
+              focusPages();
+            }}
             onReady={(pending, notice) => {
               dispatch({ type: "pending", pending });
               dispatch({ type: "tool", tool: "signature" });
               setSigning(false);
+              // The panel goes, with the button that had the focus.
+              focusPages();
               dispatch({
                 type: "say",
                 // A save that did not happen is said, not swallowed (audit #50).
-                message: notice
-                  ? `Signature ready: tap or click a page to place it. ${notice}`
-                  : "Signature ready: tap or click a page to place it",
+                message: `Signature ready: tap or click a page to place it. ${OR_ENTER}${notice ? ` ${notice}` : ""}`,
               });
             }}
           />
@@ -2984,7 +3201,8 @@ export function WysiwygEditor({
                     turn={pages[slot.index]?.rotate ?? 0}
                     widgets={widgetsOn(slot.index)}
                     fills={state.fills}
-                    fillLocked={state.lock !== null && !state.lock.fill}
+                    fillLocked={fillLocked}
+                    liveFields={liveFields}
                     onFill={(name, value) =>
                       dispatch({ type: "fill", name, value })
                     }
@@ -3013,10 +3231,13 @@ export function WysiwygEditor({
                     runsRead={runs[slot.index]?.length ?? null}
                     runs={
                       state.tool === "edittext"
-                        ? (editableRuns[slot.index]?.filter(
-                            (r) =>
-                              !editOfRun.has(r.key) && !inParagraph.has(r.key),
-                          ) ?? null)
+                        ? (editableRuns[slot.index]
+                            ?.filter(
+                              (r) =>
+                                !editOfRun.has(r.key) &&
+                                !inParagraph.has(r.key),
+                            )
+                            .map(pushed.run) ?? null)
                         : null
                     }
                     noText={
@@ -3054,7 +3275,9 @@ export function WysiwygEditor({
                               }));
                             const text = edit?.text ?? run.str;
                             const len = Math.max(1, text.length);
-                            const r = run.rect;
+                            const r = edit
+                              ? pushed.placed({ ...edit, ...run.rect })
+                              : pushed.run(run).rect;
                             const flat = Math.abs(run.angle) < 1;
                             return [
                               {
@@ -3073,7 +3296,13 @@ export function WysiwygEditor({
                           })
                         : []
                     }
-                    onRunActivate={(run) => void startRetext(run)}
+                    pushed={pushed}
+                    onRunActivate={({ key }) => {
+                      const run = runsRef.current[slot.index]?.find(
+                        (r) => r.key === key,
+                      );
+                      if (run) void startRetext(run);
+                    }}
                     previewNew={Object.values(state.preview ?? {}).filter(
                       (o) =>
                         o.page === slot.index &&
@@ -3091,7 +3320,11 @@ export function WysiwygEditor({
                       else pageEls.current.delete(slot.index);
                     }}
                     onPointerDown={onPagePointerDown}
-                    onDoubleClickObject={(obj) => {
+                    onDoubleClickObject={({ id }) => {
+                      const obj = stateRef.current.objects.find(
+                        (o) => o.id === id,
+                      );
+                      if (!obj) return;
                       if (
                         obj.kind === "text" ||
                         obj.kind === "note" ||
@@ -3173,6 +3406,7 @@ export function WysiwygEditor({
             {toolbar}
           </div>
           {waiting}
+          {linesOver}
           <div className="[&_[data-run-dock]]:mx-0 [&_[data-run-dock]]:shadow-none">
             {runBar}
           </div>
@@ -3180,6 +3414,7 @@ export function WysiwygEditor({
       ) : (
         <>
           {waiting}
+          {linesOver}
           {runBar}
         </>
       )}
@@ -3263,6 +3498,7 @@ function PageSheet({
   widgets,
   fills,
   fillLocked,
+  liveFields,
   onFill,
   count,
   frame,
@@ -3279,6 +3515,7 @@ function PageSheet({
   onParagraphStart,
   outlines,
   findHits,
+  pushed,
   onRunActivate,
   previewNew,
   shown,
@@ -3308,6 +3545,8 @@ function PageSheet({
   fills: Readonly<Record<string, FieldFill>>;
   /** The file's author does not allow filling its form. */
   fillLocked: boolean;
+  /** Those of the file that are controls, for the page's picture. */
+  liveFields: readonly string[];
   onFill: (name: string, value: FieldFill | null) => void;
   count: number;
   frame: ExportFrame;
@@ -3329,6 +3568,8 @@ function PageSheet({
   /** How many text runs have been read on this page, or null (not read). */
   runsRead: number | null;
   findHits: { rect: Rect; current: boolean }[];
+  /** Where the rest of an edited line is. */
+  pushed: PushedLines;
   onRunActivate: (run: TextRun) => void;
   previewNew: EditorObject[];
   shown: (obj: EditorObject) => EditorObject;
@@ -3394,7 +3635,7 @@ function PageSheet({
         tool === "edittext"
           ? undefined
           : placing
-            ? "cursor-crosshair touch-none"
+            ? cn("cursor-crosshair", touchOf(tool))
             : "cursor-default",
       )}
       style={{
@@ -3413,6 +3654,11 @@ function PageSheet({
           turn={turn}
           scale={scale}
           near={near}
+          live={
+            widgets.some((w) => fillableFileField(w.field))
+              ? liveFields
+              : undefined
+          }
         />
       )}
       {/* Far pages are bare sheets: no raster, no object layer (their
@@ -3471,7 +3717,8 @@ function PageSheet({
               />
             ),
           )}
-          {drawn.map((obj) => {
+          <LinesUnder lines={drawn} pushed={pushed.on(index)} kit={kit} />
+          {drawn.map(pushed.placed).map((obj) => {
             const isSel = selected.includes(obj.id);
             return (
               <g
@@ -3485,8 +3732,8 @@ function PageSheet({
                 onFocus={() => onFocusObject(obj.id)}
                 onDoubleClick={() => onDoubleClickObject(obj)}
                 className={cn(
-                  "touch-none outline-none",
-                  tool === "select" ? "cursor-move" : undefined,
+                  "outline-none",
+                  tool === "select" ? "cursor-move touch-none" : touchOf(tool),
                 )}
                 // A link's frame lies over its own words: with Edit text on, the
                 // press is for the words.
@@ -3553,7 +3800,7 @@ function PageSheet({
           {drawn
             .filter((o) => selected.includes(o.id) && editing?.id !== o.id)
             .map((obj) => {
-              const b = boundsOf(obj);
+              const b = boundsOf(pushed.placed(obj));
               if (obj.kind === "line") {
                 return (
                   <g key={`sel-${obj.id}`}>
@@ -3674,6 +3921,7 @@ function PageSheet({
           widgets={widgets}
           fills={fills}
           scale={scale}
+          widthOf={kit?.faceWidth}
           onFill={onFill}
           locked={fillLocked}
         />
@@ -3708,7 +3956,8 @@ function PageSheet({
           />
         ) : (
           <RunEditor
-            obj={editingObj}
+            obj={pushed.placed(editingObj)}
+            over={pushed.over(editingObj.id)}
             text={editing.text}
             kit={kit}
             scale={scale}
@@ -3734,171 +3983,6 @@ function PageSheet({
   );
 }
 
-/** One of the file's own form widgets, placed on a displayed page. */
-interface PlacedWidget {
-  key: string;
-  field: FileField;
-  /** A radio button's option. */
-  option?: string;
-  rect: Rect;
-}
-
-/**
- * The file's own form fields, filled in place: a real control over each
- * widget, at its box. What is typed is written into the field itself when
- * the file is applied (`editor/fields.ts`), with the field's appearance
- * redrawn; fields this editor cannot fill (signatures, buttons, read-only
- * ones) are outlined and left alone.
- */
-function FormFillLayer({
-  widgets,
-  fills,
-  scale,
-  onFill,
-  locked = false,
-}: {
-  widgets: PlacedWidget[];
-  fills: Readonly<Record<string, FieldFill>>;
-  scale: number;
-  onFill: (name: string, value: FieldFill | null) => void;
-  /** The file's author does not allow filling: outlined, not editable. */
-  locked?: boolean;
-}) {
-  const group = useId();
-  return (
-    <div
-      className="pointer-events-none absolute inset-0"
-      data-form-fill-layer=""
-    >
-      {widgets.map((w) => {
-        const { field, rect } = w;
-        const style = {
-          left: rect.x * scale,
-          top: rect.y * scale,
-          width: Math.max(rect.width * scale, 8),
-          height: Math.max(rect.height * scale, 8),
-          fontSize: Math.max(8, Math.min(rect.height * 0.7, 12) * scale),
-        };
-        const value = fills[field.name] ?? field.value;
-        const set = (next: FieldFill) =>
-          onFill(field.name, next === field.value ? null : next);
-        // The field's look, apart from where it sits: a checkbox sits in its
-        // label rather than on the page, so it takes this without `absolute`.
-        const fieldSkin =
-          "pointer-events-auto border border-info/40 bg-info/10 outline-accent focus:outline-2";
-        const common = {
-          "data-file-field": field.name,
-          "aria-label": field.name,
-          onPointerDown: (e: ReactPointerEvent) => e.stopPropagation(),
-          className: `${fieldSkin} absolute`,
-          // Ink on the page's white paper, in either colour scheme.
-          style: { ...style, color: "#111827", accentColor: "#1d4ed8" },
-        };
-        const fillable =
-          !locked &&
-          !field.readOnly &&
-          field.type !== "signature" &&
-          field.type !== "button";
-        if (!fillable) {
-          return (
-            <span
-              key={w.key}
-              data-file-field={field.name}
-              title={
-                locked
-                  ? `${field.name}: the PDF's author doesn't allow filling`
-                  : field.readOnly
-                    ? `${field.name}: read-only`
-                    : `${field.name}: can't be filled here`
-              }
-              className="border-line-strong pointer-events-none absolute border border-dashed"
-              style={style}
-            />
-          );
-        }
-        if (field.type === "checkbox") {
-          const { style: boxStyle, className: _placed, ...rest } = common;
-          return (
-            <label
-              key={w.key}
-              className="pointer-events-auto absolute flex items-center justify-center"
-              style={boxStyle}
-              onPointerDown={rest.onPointerDown}
-            >
-              <input
-                type="checkbox"
-                checked={value === true}
-                onChange={(e) => set(e.target.checked)}
-                {...rest}
-                // Inside its absolutely placed label the box is relative, and
-                // never `absolute` too (cn does not merge; the conflict was
-                // first drawn by a jsdom test on 2026-11-08).
-                className={cn(fieldSkin, "relative m-0 size-full")}
-                style={{
-                  color: boxStyle.color,
-                  accentColor: boxStyle.accentColor,
-                }}
-              />
-              <span className="sr-only">{field.name}</span>
-            </label>
-          );
-        }
-        if (field.type === "radio") {
-          return (
-            <input
-              key={w.key}
-              type="radio"
-              name={`${group}-${field.name}`}
-              value={w.option ?? ""}
-              checked={value === w.option}
-              onChange={() => set(w.option ?? "")}
-              {...common}
-              aria-label={`${field.name}: ${w.option ?? ""}`}
-              className={cn(common.className, "m-0")}
-            />
-          );
-        }
-        if (field.type === "dropdown" || field.type === "optionlist") {
-          return (
-            <select
-              key={w.key}
-              value={typeof value === "string" ? value : ""}
-              onChange={(e) => set(e.target.value)}
-              {...common}
-              className={cn(common.className, "rounded-none px-0.5 py-0")}
-            >
-              <option value="">—</option>
-              {field.options.map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-            </select>
-          );
-        }
-        return field.multiline ? (
-          <textarea
-            key={w.key}
-            value={typeof value === "string" ? value : ""}
-            onChange={(e) => set(e.target.value)}
-            {...common}
-            className={cn(common.className, "resize-none p-0.5")}
-          />
-        ) : (
-          <input
-            key={w.key}
-            type="text"
-            value={typeof value === "string" ? value : ""}
-            onChange={(e) => set(e.target.value)}
-            {...common}
-            className={cn(common.className, "px-0.5")}
-          />
-        );
-      })}
-    </div>
-  );
-}
-
 /**
  * Typing over text that was already on the page: one line, on the run's own
  * baseline, at its size, colour and angle, with a note saying which font
@@ -3906,6 +3990,7 @@ function FormFillLayer({
  */
 function RunEditor({
   obj,
+  over,
   text,
   kit,
   scale,
@@ -3913,6 +3998,8 @@ function RunEditor({
   onDone,
 }: {
   obj: TextEditObject;
+  /** What it runs over, when its line has no room for it. */
+  over: ReturnType<PushedLines["over"]>;
   text: string;
   kit: TextKit;
   scale: number;
@@ -3935,6 +4022,15 @@ function RunEditor({
       )
     : CSS_FONT_STACK[obj.font];
   const note = textEditNote(obj, text, kit.refusal(text));
+  // As wide as the file has them (`EditedText`), so that they end where the
+  // words after them begin.
+  const face = standardFontKey(obj.font, obj.bold, obj.italic);
+  const spacing =
+    obj.setting && text
+      ? (writtenWidth(obj, text, kit.faceWidth) -
+          kit.faceWidth(face, text, obj.size)) /
+        [...text].length
+      : 0;
   const ascent = obj.size * 0.95;
   const lineBox = obj.size * 1.2;
   const width = Math.max(obj.width, text.length * obj.size * 0.62) + obj.size;
@@ -3959,6 +4055,7 @@ function RunEditor({
         style={{ bottom: "calc(100% + 4px)" }}
       >
         {note.tag}
+        <OverWarning over={over} />
       </span>
       <input
         ref={ref}
@@ -3973,10 +4070,12 @@ function RunEditor({
         onKeyDown={(e) => {
           if (e.key === "Escape" || e.key === "Enter") {
             e.preventDefault();
-            onDone();
+            leaveToPages(e.currentTarget, onDone);
           }
         }}
-        className="outline-accent block border-0 bg-white p-0 outline-2 outline-offset-2 outline-dashed"
+        // See-through: the old words are covered already (`LinesUnder`), and the
+        // ones after them are seen where they are while this is typed.
+        className="outline-accent block border-0 bg-transparent p-0 outline-2 outline-offset-2 outline-dashed"
         style={{
           width: width * scale,
           height: lineBox * scale,
@@ -3988,6 +4087,7 @@ function RunEditor({
           fontStyle: !unicode && obj.italic ? "italic" : "normal",
           color: obj.color,
           fontKerning: "none",
+          letterSpacing: spacing * scale,
         }}
       />
     </div>
@@ -4035,7 +4135,7 @@ function TextEditor({
           (e.key === "Enter" && (e.ctrlKey || e.metaKey))
         ) {
           e.preventDefault();
-          onDone();
+          leaveToPages(e.currentTarget, onDone);
         }
       }}
       className="outline-accent absolute resize-none overflow-hidden border-0 bg-transparent p-0 outline-2 outline-offset-2 outline-dashed"

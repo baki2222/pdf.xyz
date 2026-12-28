@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { OWNER_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
 import { modeUploadsFiles } from "@/lib/tools/processing-split";
 import { getToolBySlug } from "@/lib/tools";
 import { toolFileCeiling, toolFileCeilingMb } from "@/lib/tools/file-ceilings";
@@ -116,11 +117,11 @@ const LINK_MINUTES = DEFAULT_RETENTION.outputTtlMinutes;
  *   - "13" → `This PDF has 12 pages — "13" is out of range.`; "5-3" →
  *     `"5-3" is backwards — start must be ≤ end.`; "0" → `Pages start at 1…`;
  *     "abc" → `"abc" isn't a valid page or range.`
- *   - encrypted input: pdf-lib's load throws for ANY /Encrypt trailer, and
- *     loadPdf maps it to "This PDF is password-protected. Unlock it first, …"
- *     (owner-only and user-password files both probe-verified by the writer).
- *   - Unlock PDF's password field cannot be empty, so an owner-only file needs
- *     its owner password — the same statement unlock-pdf.ts makes.
+ *   - encrypted input (CHANGED 2026-12-28, organize-4): refused as it opens,
+ *     with the Owner password field under the message
+ *     (owner-password-door.tsx); owner-password-runners.test.tsx types the
+ *     passwords and reads the piece back. Until then it sent the file to
+ *     Unlock PDF, an upload.
  * ADDED 2026-10-25 (split-runner.tsx, split-text.ts, merge-contents-split-
  * text.test.ts): "By text" reads every page's text with pdf.js
  * (extractPdfText) the first time it is chosen; a page whose squashed text
@@ -216,7 +217,7 @@ const content: ToolContent = {
     },
     {
       q: "Can I split a password-protected PDF?",
-      a: `Not in this tool. ${UNLOCK_PDF} removes the encryption when you type a password the file accepts; its password field cannot be left empty, so a file that only restricts printing or copying needs its owner password there. ${UNLOCK_PDF} is not in-browser: the PDF and the password go over TLS to pdf.xyz's secure server, the input is deleted when the job finishes, the download link expires after ${LINK_MINUTES} minutes, and the stored copy is erased by a daily storage rule after that. The split you do afterwards stays in your browser.`,
+      a: `Yes, with its owner (permissions) password, and the file stays in your browser. An encrypted PDF is stopped as it opens, with a message saying which lock it has, and under that message is an ${OWNER_PASSWORD_LABEL} field. What you type there is checked in your browser and never uploaded. Each piece is a new file that can't carry its author's encryption, so the pieces have no password or restrictions, and the password that only opens the PDF is enough only when its author set no restrictions. ${UNLOCK_PDF} can make an unlocked copy of the whole PDF instead, but it is not in-browser: the PDF and the password go over TLS to pdf.xyz's secure server, the input is deleted when the job finishes, the download link expires after ${LINK_MINUTES} minutes, and the stored copy is erased by a daily storage rule after that.`,
     },
   ],
 

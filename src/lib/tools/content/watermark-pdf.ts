@@ -10,6 +10,7 @@ import {
   DEFAULT_IMAGE_ROTATION,
   DEFAULT_TEXT_ROTATION,
   TILE_FIT,
+  TILE_FONT_SIZE,
   WATERMARK_FIT,
   WATERMARK_TILE_ROWS,
   WATERMARK_TILE_SPACINGS,
@@ -206,7 +207,7 @@ const content: ToolContent = {
     },
     {
       title: "Place it",
-      body: `Drag the mark on the Preview to put it anywhere on the page, or move it with the arrow keys from the round handle on it; it is kept whole on the page. Under Placement, click one of the ${POSITION_COUNT} cells to snap it to a corner, an edge or the middle, or tick Tile across the page to repeat the mark in rows; only copies that fit whole on the page are drawn, so a smaller size gives more of them. Tiled, Tile spacing sets how close the copies sit (${TILE_SPACING_NAMES}) and Tile rows lines them up in ${TILE_ROW_NAMES}. A page holds at most ${MAX_TILES_PER_PAGE} copies: when more would fit, they are spread out evenly over the whole page, so on a large page with a small mark Tight can look the same as Normal. Pages and layer opens two more choices: Selected pages takes a list such as 1-3, 5, and Behind content draws the mark under the page's content instead of over it.`,
+      body: `Drag the mark on the Preview to put it anywhere on the page, or move it with the arrow keys from the round handle on it; it is kept whole on the page. Under Placement, click one of the ${POSITION_COUNT} cells to snap it to a corner, an edge or the middle, or tick Tile across the page to repeat the mark in rows; only copies that fit whole on the page are drawn, so a smaller size gives more of them. Tiled text starts at ${TILE_FONT_SIZE} pt, unless you have set Max font size yourself. Tile spacing sets how close the copies sit (${TILE_SPACING_NAMES}) and Tile rows lines them up in ${TILE_ROW_NAMES}. A page holds at most ${MAX_TILES_PER_PAGE} copies: when more would fit, they are spread out evenly over the whole page, so on a large page with a small mark Tight can look the same as Normal. Pages and layer opens two more choices: Selected pages takes a list such as 1-3, 5, and Behind content draws the mark under the page's content instead of over it.`,
     },
     {
       title: "Stamp and download",

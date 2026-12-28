@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+// @native-canvas
 /**
  * Redact PDF's "Whole pages" field (audit redact-pdf#5, 2026-11-06): a page
  * list adds one page-sized area per page, the list says so, and pressing
@@ -18,6 +19,7 @@ import {
 import { PDFDocument } from "pdf-lib";
 import { resetAnnouncer } from "@/components/a11y/live-region";
 import type { RedactionRect } from "@/lib/pdf/redact";
+import { withAppRouter } from "@/tests/app-router";
 import { RedactEditor, redactRunnerDeps } from "./redact-runner";
 
 const engine = {
@@ -71,16 +73,18 @@ async function renderEditor() {
     type: "application/pdf",
   });
   render(
-    <RedactEditor
-      pdf={{
-        file,
-        bytes,
-        pageCount: 3,
-        rotations: [0, 0, 0],
-        digitalSignatures: 0,
-      }}
-      onReset={() => {}}
-    />,
+    withAppRouter(
+      <RedactEditor
+        pdf={{
+          file,
+          bytes,
+          pageCount: 3,
+          rotations: [0, 0, 0],
+          digitalSignatures: 0,
+        }}
+        onReset={() => {}}
+      />,
+    ),
   );
   // Page sizes are read asynchronously; the builder waits on them.
   await screen.findByText(/^Page 1 is 612 × 792 pt$/);
@@ -254,5 +258,29 @@ describe("Redact PDF: flatten only pages with boxes (audit redact-pdf#6)", () =>
     expect(
       screen.queryByRole("checkbox", { name: /Flatten only pages with boxes/ }),
     ).toBeNull();
+  });
+});
+
+describe("where a box can be drawn (finding forms-4, 2026-12-28)", () => {
+  it("is said beside the areas, and in the note about a page with no text", async () => {
+    // The pages of this file carry no text, as a scan's.
+    await renderEditor();
+    const links = () =>
+      screen.getAllByRole("link", { name: "Open it in Edit PDF" });
+    expect(links()).toHaveLength(1);
+    expect(links()[0]!.getAttribute("href")).toBe("/tools/edit-pdf");
+    fireEvent.change(screen.getByLabelText("Search the text"), {
+      target: { value: "John" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Find$/ }));
+    expect(
+      await screen.findByText(
+        /or enter areas by position below/,
+        {},
+        { timeout: 20_000 },
+      ),
+    ).toBeTruthy();
+    expect(links()).toHaveLength(2);
+    expect(document.body.textContent).not.toMatch(/draw areas by position/);
   });
 });

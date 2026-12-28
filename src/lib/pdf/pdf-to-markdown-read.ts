@@ -1,3 +1,4 @@
+import { answeredFields } from "./form-answers";
 import { PdfPartMissingError, rethrowPartMissing } from "./part-missing";
 import { loadPdfjs } from "./pdfjs";
 import {
@@ -348,14 +349,22 @@ export async function readPdfForMarkdown(
   };
 }
 
-/** The runner's whole chain: read the PDF, then convert what was read. */
+/**
+ * The runner's whole chain: read the PDF, then convert what was read.
+ * `formAnswers` counts the filled fields, whose answers are not in it.
+ */
 export async function pdfToMarkdown(
   bytes: Uint8Array,
   options: PdfToMarkdownOptions = {},
   loadReader: PdfTextReader = loadPdfjs,
-): Promise<PdfToMarkdownResult> {
-  return extractedTextToMarkdown(
-    await readPdfForMarkdown(bytes, loadReader),
-    options,
-  );
+): Promise<PdfToMarkdownResult & { formAnswers: number }> {
+  const answered = answeredFields();
+  const read = await readPdfForMarkdown(bytes, loadReader, {
+    page: async (_page, _items, _pageNumber, annotations) =>
+      answered.add(annotations),
+  });
+  return {
+    ...extractedTextToMarkdown(read, options),
+    formAnswers: answered.count,
+  };
 }

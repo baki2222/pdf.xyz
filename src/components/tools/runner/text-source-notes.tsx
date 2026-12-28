@@ -20,6 +20,24 @@ import { describeReplacementCharacters } from "@/lib/text/decode-text-file";
  * `role="alert"`. The file was read and the text is in the box; the user is
  * being told what to check, not that something failed.
  */
+/** One plain note: something to know, not something that failed. */
+function Note({ text }: { text: string }) {
+  return (
+    <p
+      role="status"
+      className="border-line bg-wash text-muted rounded-panel flex items-start gap-2 border px-4 py-3 text-sm"
+    >
+      <Info className="text-accent mt-0.5 size-4 shrink-0" aria-hidden />
+      <span>{text}</span>
+    </p>
+  );
+}
+
+/** What the finished PDF does not show as it was typed (`onNote`). */
+export function ResultNotes({ notes }: { notes: readonly string[] }) {
+  return notes.map((note) => <Note key={note} text={note} />);
+}
+
 export function TextSourceNotes({
   readNote,
   text,
@@ -31,15 +49,7 @@ export function TextSourceNotes({
   if (!readNote && !damaged) return null;
   return (
     <div className="flex flex-col gap-2">
-      {readNote && (
-        <p
-          role="status"
-          className="border-line bg-wash text-muted rounded-panel flex items-start gap-2 border px-4 py-3 text-sm"
-        >
-          <Info className="text-accent mt-0.5 size-4 shrink-0" aria-hidden />
-          <span>{readNote}</span>
-        </p>
-      )}
+      {readNote && <Note text={readNote} />}
       {damaged && (
         <p
           role="status"

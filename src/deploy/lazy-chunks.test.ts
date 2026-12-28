@@ -38,6 +38,7 @@ import { COMPARE_REDLINE_CHUNK } from "@/components/tools/runner/compare/redline
 import { TABLE_PREVIEW_CHUNK } from "@/components/tools/table-extract-preview";
 import { REQUEST_FIELD_EDITOR_CHUNK } from "@/components/tools/request-field-editor";
 import { CREATE_FORMS_PREVIEW_CHUNK } from "@/components/tools/runner/create-forms-preview";
+import { FILL_FORMS_PAGE_CHUNK } from "@/components/tools/runner/fill-forms-page";
 import { CREATE_FORMS_DETECT_CHUNK } from "@/components/tools/runner/create-forms-detect";
 import { FIND_FIELDS_CHUNK } from "@/components/tools/runner/editor/find-fields";
 import { PAGE_STAMP_PREVIEW_CHUNK } from "@/components/tools/runner/page-stamp-preview";
@@ -443,6 +444,14 @@ const OUR_LAZY: LazyLibrary[] = [
     what: "Create Fillable Forms' page preview",
     marker: CREATE_FORMS_PREVIEW_CHUNK,
     why: "fetched when a PDF is opened on Create Fillable Forms",
+    allowedAtLoad: {},
+  },
+  // Fill Forms' page view (finding forms-3, 2026-12-28): the page of the row
+  // in use with the form's boxes drawn on it. The rows work without it.
+  {
+    what: "Fill Forms' page view",
+    marker: FILL_FORMS_PAGE_CHUNK,
+    why: "fetched when a PDF with fields is opened on Fill Forms",
     allowedAtLoad: {},
   },
   // Create Fillable Forms' Find fields (backlog #17, S2, 2026-11-18): the
@@ -1547,8 +1556,12 @@ describe("Compare PDF's page view is a chunk of its own", () => {
  * RAISED 2026-12-23, 13.4 -> 13.6. By then the chunk had grown to 13,663 B
  * (13.34 KB); its Try again after a part of pdf.js that did not load, and
  * render.ts refusing such a page, took it to 13,837 B (13.51 KB).
+ * RAISED 2026-12-28, 13.6 -> 13.7. The live chunk was 13,923 B, 3 B under
+ * the bound. render.ts writing a picture's DPI into it, a load of
+ * gray-output.ts and no more, took it to 13,946 B (13.62 KB) as CI builds it;
+ * the same commit built on Windows gave 13,925 B and passed.
  */
-const COMPARE_OVERLAY_FETCH_GZ_KB = 13.6;
+const COMPARE_OVERLAY_FETCH_GZ_KB = 13.7;
 
 describe("Compare PDF's Overlay is a chunk of its own", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));

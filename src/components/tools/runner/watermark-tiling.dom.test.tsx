@@ -11,7 +11,7 @@ import {
 import { PDFDocument } from "pdf-lib";
 import { resetAnnouncer } from "@/components/a11y/live-region";
 import { countDigitalSignatures } from "@/lib/pdf/digital-signatures";
-import { watermarkPdf } from "@/lib/pdf/watermark";
+import { TILE_FONT_SIZE, watermarkPdf } from "@/lib/pdf/watermark";
 import { WatermarkEditor } from "./watermark-runner";
 
 /**
@@ -77,7 +77,8 @@ describe("Add Watermark: tile spacing and rows", () => {
   it("Tight and Straight draw the engine's count for them, more than Normal", async () => {
     const bytes = await letter();
     const options = {
-      fontSize: 60,
+      // Was the single mark's 60 until 2026-12-28.
+      fontSize: TILE_FONT_SIZE,
       rotation: 45,
       opacity: 0.18,
       position: "tile" as const,

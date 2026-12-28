@@ -14,12 +14,16 @@ import {
 import {
   OWNER_PASSWORD_BUTTON,
   OWNER_PASSWORD_LABEL,
+  PDF_PASSWORD_BUTTON,
+  PDF_PASSWORD_LABEL,
   type OwnerPasswordTool,
 } from "../src/lib/pdf/owner-password-copy";
 
 /**
  * The owner-password field of Merge PDF, Extract Pages, Delete Pages, Rotate
- * PDF and Extract Images (competitor-audit backlog #11), in a real browser
+ * PDF and Extract Images (competitor-audit backlog #11), and since 2026-12-28 of
+ * Split PDF, Organize Pages, Multiple Pages per Sheet and PDF Booklet Maker and Split
+ * PDF Pages in Half, in a real browser
  * against `next start`, with real encrypted fixtures (pypdf, never the
  * handler under test — `src/tests/fixtures/restricted-pdf/README.md`):
  *
@@ -77,6 +81,11 @@ const TOOLS: readonly OwnerPasswordTool[] = [
   "remove-pages",
   "rotate-pdf",
   "extract-images",
+  "split-pdf",
+  "organize-pages",
+  "n-up-pdf",
+  "booklet-pdf",
+  "split-pdf-pages-in-half",
 ];
 
 async function viewer(buf: Buffer, password: string) {
@@ -156,6 +165,9 @@ async function submit(page: Page, password: string, opens = false) {
   if (!opens) await expect(field).toHaveValue("");
 }
 
+const savedPdf = (page: Page) =>
+  captureDownload(page, page.getByRole("button", { name: /^download pdf$/i }));
+
 /** The tool's own work after the owner password, checked on the download. */
 async function finish(page: Page, tool: OwnerPasswordTool, fixture: Fixture) {
   switch (tool) {
@@ -214,6 +226,35 @@ async function finish(page: Page, tool: OwnerPasswordTool, fixture: Fixture) {
         page.getByRole("button", { name: /^download image$/i }),
       );
       expect([...buf.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+      return;
+    }
+    case "split-pdf": {
+      await page.getByLabel("Page ranges").fill("2");
+      await page.getByRole("button", { name: /^split into 1 file$/i }).click();
+      expect(await unencryptedPages(await savedPdf(page))).toBe(1);
+      return;
+    }
+    case "organize-pages": {
+      await page.getByRole("button", { name: "Duplicate page 1" }).click();
+      await page.getByRole("button", { name: "Apply & export" }).click();
+      const save = page.getByRole("button", { name: "Download organized PDF" });
+      expect(await unencryptedPages(await captureDownload(page, save))).toBe(3);
+      return;
+    }
+    case "n-up-pdf": {
+      await page.getByRole("button", { name: "Create sheets" }).click();
+      expect(await unencryptedPages(await savedPdf(page))).toBe(1);
+      return;
+    }
+    case "split-pdf-pages-in-half": {
+      await page.getByRole("button", { name: "Split pages" }).click();
+      const save = page.getByRole("button", { name: "Download split PDF" });
+      expect(await unencryptedPages(await captureDownload(page, save))).toBe(4);
+      return;
+    }
+    case "booklet-pdf": {
+      await page.getByRole("button", { name: "Create booklet" }).click();
+      expect(await unencryptedPages(await savedPdf(page))).toBe(2);
       return;
     }
   }
@@ -348,6 +389,64 @@ for (const tool of ["rotate-pdf", "extract-images"] as const)
     await expect(opened).toHaveText(/^Opened with its password, here/);
     await expect(opened).toBeFocused();
     await finish(page, tool, GRANTING);
+    expect(guard.pageErrors).toEqual([]);
+    expect(guard.cspViolations()).toEqual([]);
+  });
+
+/**
+ * The picture tools (finding pictures-6, 2026-12-28): the password that opens
+ * a PDF opens it here, and the pictures of its pages are saved. The file with
+ * an author's restrictions is still the owner password's to open.
+ */
+for (const [tool, convert, save, magic] of [
+  ["pdf-to-jpg", /^render 2 pages$/i, /^download zip/i, [0x50, 0x4b]],
+  ["pdf-to-png", /^render 2 pages$/i, /^download zip/i, [0x50, 0x4b]],
+  ["pdf-to-tiff", /^convert 2 pages$/i, /^download tiff$/i, [0x49, 0x49]],
+] as const)
+  test(`${tool}: a PDF that needs a password to open is drawn here, with no upload`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const guard = attachConsoleGuard(page);
+    const requests: string[] = [];
+    page.on("request", (r) => requests.push(r.url() + (r.postData() ?? "")));
+    const field = page.getByLabel(PDF_PASSWORD_LABEL, { exact: true });
+    const submitOpen = async (password: string) => {
+      await field.fill(password);
+      await page.getByRole("button", { name: PDF_PASSWORD_BUTTON }).click();
+    };
+    const load = async (file: string) => {
+      await page.goto(`/tools/${tool}`);
+      const input = fileInput(page);
+      await waitForHydration(input);
+      await input.setInputFiles({
+        name: "locked.pdf",
+        mimeType: "application/pdf",
+        buffer: read(file),
+      });
+      await expect(field).toBeVisible({ timeout: 20_000 });
+    };
+    const opened = page.locator(`[data-owner-opened="${tool}"]`);
+
+    await load("pypdf-r6-aes256-both-passwords.pdf");
+    await submitOpen("open-test");
+    await expect(
+      page.getByText(/only the owner password lifts that/),
+    ).toBeVisible({ timeout: 20_000 });
+    await expect(opened).toHaveCount(0);
+
+    await load("pypdf-r3-open-password.pdf");
+    await submitOpen("open-test");
+    await expect(opened).toHaveText(/^Opened with its password, here/, {
+      timeout: 20_000,
+    });
+    await page.getByRole("button", { name: convert }).click();
+    const buf = await captureDownload(
+      page,
+      page.getByRole("button", { name: save }),
+    );
+    expect([...buf.subarray(0, 2)]).toEqual([...magic]);
+    expect(requests.filter((r) => r.includes("open-test"))).toEqual([]);
     expect(guard.pageErrors).toEqual([]);
     expect(guard.cspViolations()).toEqual([]);
   });

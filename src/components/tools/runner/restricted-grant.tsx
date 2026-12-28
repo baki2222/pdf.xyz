@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { LockKeyhole } from "lucide-react";
 import type { ProtectedPdf } from "@/lib/pdf/security/protected-pdf";
 import { GRANT_PERMISSION_NAME } from "@/lib/pdf/restricted-grant-names";
@@ -8,7 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { ErrorNote } from "./runner-kit";
 import { FileHeader } from "./single-pdf-runner";
 import type { LoadedPdf } from "./use-single-pdf";
-import { lazyPart } from "../lazy-part";
+import { OwnerPdfField } from "./owner-password-parts";
 
 /**
  * A restricted PDF (it opens without a password; its author set an owner
@@ -72,12 +71,6 @@ export function RestrictedGrantNote({ grant }: { grant: RestrictedGrant }) {
     </p>
   );
 }
-
-/** The field, fetched only when a refusal below draws. */
-const OwnerPdfField = dynamic(
-  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnerPdfField)),
-  { loading: () => null },
-);
 
 /**
  * The file header, why the tool cannot run on it, the owner-password field,

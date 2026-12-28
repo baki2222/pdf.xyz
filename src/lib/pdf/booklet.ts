@@ -292,6 +292,8 @@ export interface BookletResult {
    * no stored appearance to bake: left off the booklet.
    */
   undrawnFields: string[];
+  /** The kind of each comment left off for having no drawing of its own. */
+  undrawnMarks: string[];
 }
 
 /** What a PDF whose pages pdf-lib cannot draw is told. */
@@ -323,7 +325,7 @@ export async function bookletPdf(
   const halves = bookletHalves(sheetSize, marginPoints(options.margin));
 
   const out = await lib.PDFDocument.create();
-  const { byIndex, undrawnFields } = await embedSourcePages(
+  const { byIndex, undrawnFields, undrawnMarks } = await embedSourcePages(
     lib,
     source,
     out,
@@ -400,6 +402,7 @@ export async function bookletPdf(
       max: Math.round((max > 0 ? max : 1) * 100),
     },
     undrawnFields,
+    undrawnMarks,
   };
 }
 

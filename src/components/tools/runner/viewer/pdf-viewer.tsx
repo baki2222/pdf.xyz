@@ -442,9 +442,16 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
   // The latest jump: a search runs across renders (page sizes refine, the
   // zoom may change), and must jump with the layout of when it jumps.
   const goToNow = useRef(goTo);
+  const currentNow = useRef(current);
   useEffect(() => {
     goToNow.current = goTo;
-  }, [goTo]);
+    currentNow.current = current;
+  }, [goTo, current]);
+  // Where the last search began and the page it showed: more letters of the
+  // same word search from where it was begun, not from where it led.
+  const searchBegan = useRef<{ q: string; from: number; shown: number } | null>(
+    null,
+  );
 
   const runSearch = useCallback(
     async (q: string, mc: boolean) => {
@@ -452,11 +459,25 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
       const pattern = viewerSearchPattern(q, { matchCase: mc });
       setActiveMatch(-1);
       if (!pattern) {
+        searchBegan.current = null;
         setSearch(null);
         return;
       }
+      const last = searchBegan.current;
+      const here = currentNow.current;
+      const from =
+        last &&
+        (q.startsWith(last.q) || last.q.startsWith(q)) &&
+        // The mark may sit low on its page, with the next one in view.
+        Math.abs(here - last.shown) <= 1
+          ? last.from
+          : here;
+      searchBegan.current = { q, from, shown: here };
       const byPage = new Map<number, SearchMatch[]>();
-      const order: SearchState["order"] = [];
+      // In page order, though the pages before `from` are read last.
+      const before: SearchState["order"] = [];
+      const after: SearchState["order"] = [];
+      let beforeShown = 0;
       const tally: SearchTally = {
         matches: 0,
         pagesWithMatches: 0,
@@ -466,21 +487,28 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
         pagesCapped: 0,
         stoppedAtCap: false,
       };
-      const publish = () =>
+      const publish = () => {
         setSearch({
           query: q,
           matchCase: mc,
           byPage: new Map(byPage),
-          order: order.slice(),
+          order: [...before, ...after],
           tally: { ...tally },
         });
+        // Matches put in front move the one being looked at along.
+        const shown = beforeShown;
+        const added = before.length - shown;
+        beforeShown = before.length;
+        if (added > 0) setActiveMatch((a) => (a >= shown ? a + added : a));
+      };
       publish();
       let lastPublish = Date.now();
       let revealed = false;
-      for (let i = 0; i < total; i++) {
+      for (let step = 0; step < total; step++) {
+        const i = (from + step) % total;
         const text = await doc.text(i);
         if (run !== searchRun.current) return;
-        tally.searched = i + 1;
+        tally.searched = step + 1;
         if (text.unread) {
           tally.pagesUnread = (tally.pagesUnread ?? 0) + 1;
         } else if (!hasSearchableText(text.items)) {
@@ -494,6 +522,7 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
           );
           if (found.length > 0) {
             byPage.set(i, found);
+            const order = i < from ? before : after;
             found.forEach((_, at) => order.push({ page: i, at }));
             tally.matches += found.length;
             tally.pagesWithMatches += 1;
@@ -503,14 +532,15 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
           tally.stoppedAtCap = true;
         }
         // The first match is shown as soon as it is found.
-        if (!revealed && order.length > 0) {
+        if (!revealed && tally.matches > 0) {
           revealed = true;
           publish();
           setActiveMatch(0);
           setReveal((r) => r + 1);
-          goToNow.current(order[0]!.page, false);
+          searchBegan.current = { q, from, shown: i };
+          goToNow.current(i, false);
           lastPublish = Date.now();
-        } else if (Date.now() - lastPublish > 120 || i === total - 1) {
+        } else if (Date.now() - lastPublish > 120 || step === total - 1) {
           publish();
           lastPublish = Date.now();
         }
@@ -547,6 +577,7 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
 
   const closeSearch = () => {
     searchRun.current += 1;
+    searchBegan.current = null;
     setSearchOpen(false);
     setSearch(null);
     setActiveMatch(-1);
@@ -596,9 +627,22 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
   // ── Print ───────────────────────────────────────────────────────────
   // Planned only from sizes that are read (`readyPrintPlan`): until then
   // Print waits, and says why.
-  const plan = useMemo(
+  const wholePlan = useMemo(
     () => (sizes ? readyPrintPlan(sizes, sizesRead, total) : null),
     [sizes, sizesRead, total],
+  );
+  // A file longer than one print goes in parts, from the page being read
+  // until the reader types another (2026-12-28; it always began at page 1).
+  const [printFrom, setPrintFrom] = useState<string | null>(null);
+  const inParts = wholePlan !== null && wholePlan.stoppedBy !== null;
+  const typedFrom = Number.parseInt(printFrom ?? "", 10) || current + 1;
+  const firstPrinted = inParts ? Math.min(typedFrom, total) - 1 : 0;
+  const plan = useMemo(
+    () =>
+      sizes && firstPrinted > 0
+        ? readyPrintPlan(sizes, sizesRead, total, firstPrinted)
+        : wholePlan,
+    [sizes, sizesRead, total, firstPrinted, wholePlan],
   );
   const [printing, setPrinting] = useState<{ done: number } | null>(null);
   const [printError, setPrintError] = useState<string | null>(null);
@@ -1033,7 +1077,7 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
 
       {(turn !== 0 ||
         doc.imageTooLarge ||
-        printNote ||
+        inParts ||
         printing ||
         printError) && (
         <div className="border-line flex flex-col gap-1 border-b px-3 py-2 text-xs">
@@ -1065,10 +1109,36 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
               {plan?.pages.length ?? 0}…
             </p>
           ) : (
-            printNote && (
-              <p data-viewer-print-note="" className="text-muted">
-                {printNote}
-              </p>
+            inParts && (
+              <div className="text-muted flex flex-wrap items-center gap-x-3 gap-y-1">
+                <label className="flex items-center gap-1.5">
+                  {VIEWER_LABELS.printFrom}
+                  <input
+                    inputMode="numeric"
+                    className="border-line bg-canvas text-fg rounded-ctl h-11 w-14 border px-2 text-center text-sm sm:h-8"
+                    value={printFrom ?? String(current + 1)}
+                    onChange={(e) =>
+                      setPrintFrom(e.target.value.replace(/\D/g, ""))
+                    }
+                    // Left empty, it follows the page being read again.
+                    onBlur={() =>
+                      setPrintFrom((typed) =>
+                        typed && Number(typed) > 0
+                          ? String(Math.min(Number(typed), total))
+                          : null,
+                      )
+                    }
+                  />
+                </label>
+                <p
+                  data-viewer-print-note=""
+                  className="min-w-0"
+                  // On a phone a line of its own, else beside the box.
+                  style={{ flex: "1 1 16rem" }}
+                >
+                  {printNote ?? VIEWER_PRINT_WAITING}
+                </p>
+              </div>
             )
           )}
           {printError && (

@@ -1920,7 +1920,11 @@ export const CASES: Record<string, ToolCase> = {
       await uploadPayloads(ctx.page, [
         { name: "intake.pdf", mimeType: "application/pdf", buffer: bytes },
       ]);
-      await expect(ctx.page.getByText("e2e.name")).toBeVisible();
+      // The row is called by the last part of the stored name, "e2e.name",
+      // and holds the answer the file came with.
+      await expect(
+        ctx.page.getByRole("textbox", { name: "name", exact: true }),
+      ).toHaveValue("Ada Lovelace");
       // Overwrite the prefilled value so the artifact provably changed.
       await ctx.page
         .getByPlaceholder("Type here…")

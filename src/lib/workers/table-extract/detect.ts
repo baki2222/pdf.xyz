@@ -1,6 +1,13 @@
 import { CELL_GAP_EMS, isListItem, LONG_CELL_WORDS } from "../pdf-text/flow";
 import { headingPairs } from "../pdf-text/heading-columns";
 import { fitsAsCell as fitsAsCellIn } from "../pdf-text/table-grid";
+import {
+  columnsUnderWrapped,
+  joinWrappedRows,
+  linesOf,
+  standsWrapped,
+  stepBetween,
+} from "./wrapped-rows";
 
 /**
  * The table detector `extract-tables` runs on the worker, over pdftotext's
@@ -61,6 +68,12 @@ export interface DetectedTable {
  * those by where they fall, not by how wide they are.
  */
 export const PHRASE_GAP_HEIGHTS = 0.5;
+/**
+ * The same, for a gap in line with one of the table ROW above or below and not
+ * of the very next line (`./wrapped-rows`). A word space placed by estimate can
+ * come to half a height, and among more lines one is always in line with it.
+ */
+const ROW_GAP_HEIGHTS = 1;
 /** A vertical gap over this many times a run's usual row pitch ends a table. */
 export const TABLE_BREAK_PITCHES = 2;
 /**
@@ -130,6 +143,8 @@ export interface Phrase {
   x0: number;
   x1: number;
   words: number;
+  /** Its last line, when it is a cell of several (`./wrapped-rows`). */
+  last?: string;
   /** The runs it is of, where the page is turned (`../pdf-text/sheet-marks`). */
   from?: PositionedTextItem[];
 }
@@ -137,6 +152,8 @@ export interface Phrase {
 /** One printed row of the page: its phrases, left to right. */
 export interface PageRow {
   y: number;
+  /** Its last line's baseline, when it has more than one (`./wrapped-rows`). */
+  low?: number;
   phrases: Phrase[];
   /** The words the phrases were joined from, left to right. */
   words?: readonly PositionedTextItem[];
@@ -191,14 +208,26 @@ function wideGaps(row: WordRow): Span[] {
  * headings one padding apart, as evenly as justification — and those gaps
  * line up with the rows under it.
  */
-function phrasesOf(row: WordRow, neighbours: readonly WordRow[]): Phrase[] {
+function phrasesOf(
+  row: WordRow,
+  neighbours: readonly WordRow[],
+  /** Lines of the table rows next to it: only a gap this wide counts there. */
+  ofRows: readonly WordRow[] = [],
+): Phrase[] {
   const { words, gaps, height } = row;
   const beside = neighbours.flatMap(wideGaps);
+  const further = ofRows.flatMap((other) =>
+    other.gaps.filter((g) => g.end - g.start >= ROW_GAP_HEIGHTS * other.height),
+  );
   const splits = gaps.map((g) => {
     const width = g.end - g.start;
     if (width < PHRASE_GAP_HEIGHTS * height) return false;
     if (width >= CELL_GAP_EMS * height) return true;
-    return beside.some((b) => b.start < g.end && b.end > g.start);
+    const inLine = (b: Span) => b.start < g.end && b.end > g.start;
+    return (
+      beside.some(inLine) ||
+      (width >= ROW_GAP_HEIGHTS * height && further.some(inLine))
+    );
   });
   const phrases: Phrase[] = [];
   words.forEach((word, i) => {
@@ -370,9 +399,12 @@ function fitsAsCell(columns: readonly Span[], row: PageRow): boolean {
  * them, one column holding only the heading. Joining never puts two cells of
  * one row together, so it cannot merge data; and it needs the heading row,
  * so two lines of runs that share no column — a staircase — stay apart.
+ *
+ * A heading set in the MIDDLE over values at the left has them on its other
+ * side: {@link joinCentredHeadings}, first.
  */
 function joinComplementaryColumns(cells: Phrase[][][]): Phrase[][][] {
-  let out = cells;
+  let out = joinCentredHeadings(cells);
   let c = 0;
   while (c + 1 < (out[0]?.length ?? 0)) {
     const a = out.map((row) => row[c]!.length > 0);
@@ -391,6 +423,38 @@ function joinComplementaryColumns(cells: Phrase[][][]): Phrase[][][] {
     } else c += 1;
   }
   return out;
+}
+
+/**
+ * Values without a heading, and a heading without values to the right of them
+ * that no row fills both of: one column, its heading set in its middle (a
+ * Polish invoice from Word, 2026-12-28). {@link headingPairs} says where such
+ * halves pair without one left over. The first column alone does not count: its
+ * names often have no heading. Every other one must have its own after the
+ * join. And never a heading with its values to the right of it, which is
+ * {@link joinComplementaryColumns}'.
+ */
+function joinCentredHeadings(cells: Phrase[][][]): Phrase[][][] {
+  const filled = cells.map((row) => row.map((c) => c.length > 0));
+  const to = headingPairs(filled);
+  const joins = to.map(
+    (at, c) =>
+      c > 0 &&
+      at === to[c - 1] &&
+      filled[0]![c] === true &&
+      filled.filter((row) => row[c - 1]).length >= 2,
+  );
+  // A column still without one says that the first row is no row of headings.
+  const isHeaded = filled[0]!.every((has, c) => c === 0 || has || joins[c + 1]);
+  if (joins.lastIndexOf(true) < 2 || !isHeaded) return cells;
+  return cells.map((row) => {
+    const out: Phrase[][] = [];
+    row.forEach((phrases, c) => {
+      if (joins[c]) out.push([...out.pop()!, ...phrases]);
+      else out.push(phrases);
+    });
+    return out;
+  });
 }
 
 /** The same for a page that reads from the right ({@link headingPairs}). */
@@ -426,7 +490,7 @@ const isMulti = (row: PageRow) => row.phrases.length >= 2;
 function looseEdge(rows: readonly PageRow[]): number | null {
   if (rows.filter(isMulti).length < 3) return null;
   const pitchOf = (part: readonly PageRow[]) =>
-    median(part.slice(1).map((row, i) => part[i]!.y - row.y));
+    median(part.slice(1).map((row, i) => stepBetween(part[i]!, row)));
   const straddles = (row: PageRow, rest: readonly PageRow[]) => {
     const columns = columnsOf(rest.filter(isMulti));
     return row.phrases.some((p) => overlapped(columns, p).length >= 2);
@@ -434,7 +498,7 @@ function looseEdge(rows: readonly PageRow[]): number | null {
   const [top, next] = [rows[0]!, rows[1]!];
   const below = rows.slice(1);
   if (
-    top.y - next.y > LOOSE_EDGE_PITCHES * pitchOf(below) &&
+    stepBetween(top, next) > LOOSE_EDGE_PITCHES * pitchOf(below) &&
     straddles(top, below)
   )
     return 0;
@@ -442,7 +506,7 @@ function looseEdge(rows: readonly PageRow[]): number | null {
   const [bottom, prev] = [rows[end]!, rows[end - 1]!];
   const above = rows.slice(0, end);
   if (
-    prev.y - bottom.y > LOOSE_EDGE_PITCHES * pitchOf(above) &&
+    stepBetween(prev, bottom) > LOOSE_EDGE_PITCHES * pitchOf(above) &&
     straddles(bottom, above)
   )
     return end;
@@ -477,7 +541,7 @@ function settle(run: PageRow[]): Region[] {
 /** Split rows wherever the vertical gap is far above the run's usual pitch. */
 function splitAtGaps(rows: PageRow[]): PageRow[][] {
   if (rows.length < 2) return [rows];
-  const gaps = rows.slice(1).map((row, i) => rows[i]!.y - row.y);
+  const gaps = rows.slice(1).map((row, i) => stepBetween(rows[i]!, row));
   const limit = TABLE_BREAK_PITCHES * median(gaps);
   const parts: PageRow[][] = [[rows[0]!]];
   rows.slice(1).forEach((row, i) => {
@@ -505,12 +569,14 @@ function splitAtGaps(rows: PageRow[]): PageRow[][] {
  *    starts in lowercase. That is a paragraph set beside a short list, whose
  *    list gives the region its column of values. Checked only between rows
  *    that each hold two or more phrases, so a table cell that wraps onto a
- *    one-phrase continuation row does not reject its table.
+ *    one-phrase continuation row does not reject its table. A cell of several
+ *    lines (`./wrapped-rows`) is asked about with its last one.
  */
 function isTableGrid(
   rows: string[][],
   columnCount: number,
   multi: readonly boolean[],
+  lastLines: readonly string[][],
 ): boolean {
   const filled = (cell: string | undefined) => (cell?.length ?? 0) > 0;
   const columnFilled = Array.from(
@@ -537,7 +603,7 @@ function isTableGrid(
         multi[i + 1] &&
         columns.some(
           (c) =>
-            words(rows[i]![c] ?? "") >= LONG_CELL_WORDS &&
+            words(lastLines[i]![c] ?? "") >= LONG_CELL_WORDS &&
             /^\p{Ll}/u.test(below[c] ?? ""),
         ),
     );
@@ -552,6 +618,8 @@ function isTableGrid(
  *  2. Phrases: a row's neighbouring words joined across word spaces and the
  *     stretched spaces of justified text (`phrasesOf`), so "North America"
  *     and "Unit price" are one cell each and a justified line one phrase.
+ *     A cell on several lines is one phrase of one row, where the page sets
+ *     its rows further apart than its lines (`./wrapped-rows`).
  *  3. Regions: runs of rows with two or more phrases, split at a vertical gap
  *     well above the run's pitch ({@link TABLE_BREAK_PITCHES}) and at any
  *     one-phrase row that is not a cell of the table (a title, a caption, a
@@ -574,11 +642,12 @@ function isTableGrid(
  * poppler output (`@/tests/poppler-samples`) and real poppler.
  *
  * Known limits: two tables side by side on the same rows read as one wide
- * table; a wrapped cell in the FIRST column ends its table; a centred
- * one-line note directly under a table can be taken as its last row.
+ * table; a wrapped cell in the FIRST column ends its table where the rows stand
+ * as near to each other as the lines of a cell; a centred one-line note
+ * directly under a table can be taken as its last row.
  */
 export function detectTablesOnPage(page: PdfLayoutPage): DetectedTable[] {
-  return detectTableRegionsOnPage(page).map(
+  return placeWholeTablesOnPage(page).tables.map(
     ({ pageNumber, rows, rightToLeft }) => ({
       pageNumber,
       rows,
@@ -610,28 +679,113 @@ export interface PageTables {
   pageNumber: number;
   lines: PageRow[];
   tables: PlacedTable[];
+  /** Those as printed that one with whole cells took the place of. */
+  replaced?: PlacedTable[];
 }
 
 /**
  * {@link detectTablesOnPage}, with each table's vertical extent — what PDF to
  * Markdown needs to put the table where its lines were. The tables are the
- * same ones: `detectTablesOnPage` is this, with the extent dropped.
+ * same ones, and after them come those that took no cell together: a page that
+ * has lost a line of a joined table (a running header) can still place these.
  */
 export function detectTableRegionsOnPage(
   page: PdfLayoutPage,
 ): DetectedTableRegion[] {
-  return placeTablesOnPage(page).tables;
+  const { tables, replaced = [] } = placeWholeTablesOnPage(page);
+  return [...tables, ...replaced];
 }
 
 /**
  * The tables of a page together with the rows around them: what a statement
  * needs (`./statement`), whose section names, and payments that stand alone
  * between two of them, are in no table.
+ *
+ * Every printed line is a row here: a statement joins the lines of a payment by
+ * its own rules. {@link placeWholeTablesOnPage} is for everything else.
  */
 export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
   const { pageNumber } = page;
+  const rows = rowsOfPage(page);
+  return { pageNumber, lines: rows, tables: tablesAmong(rows, page) };
+}
+
+/**
+ * Is a printed line all one text, however its gaps lie? Beside rows that are
+ * further apart than the page's lines, a line of text under or over the table
+ * is no longer set apart from it, and its word spaces were read as gutters.
+ */
+const isOneText = ({ low, phrases, words = [] }: PageRow) =>
+  low === undefined &&
+  phrases.length > 1 &&
+  phrases.slice(1).every((phrase, i) => {
+    const height = Math.max(0, ...words.map((w) => w.height));
+    return phrase.x0 - phrases[i]!.x1 < ROW_GAP_HEIGHTS * height;
+  });
+const asOneText = (row: PageRow): PageRow => ({
+  ...row,
+  phrases: [
+    {
+      text: row.phrases.map((p) => p.text).join(" "),
+      x0: row.phrases[0]!.x0,
+      x1: row.phrases.at(-1)!.x1,
+      words: row.phrases.reduce((n, p) => n + p.words, 0),
+    },
+  ],
+});
+
+/** The same, with a cell on several lines as one cell (`./wrapped-rows`). */
+export function placeWholeTablesOnPage(page: PdfLayoutPage): PageTables {
+  const as = placeTablesOnPage(page);
+  const { lines, tables: printed } = as;
+  const wordRow = (words: readonly PositionedTextItem[]) =>
+    wordRowOf([...words], 0);
+  /** The printed lines that turned out to be one text ({@link isOneText}). */
+  const texts = new Set<number>();
+  const rows = joinWrappedRows(lines, (line, beside, ofRows) =>
+    phrasesOf(wordRow(line), beside.map(wordRow), ofRows.map(wordRow)),
+  ).map((row) => {
+    if (!isOneText(row)) return row;
+    texts.add(lines.findIndex((line) => line.y === row.y));
+    return asOneText(row);
+  });
+  // Where no row was joined, or no table came of it, the page is as printed.
+  if (rows.length === lines.length) return as;
+  const meets = (a: PlacedTable, b: PlacedTable) =>
+    a.from <= b.to && a.to >= b.from;
+  // One that would lose a line or a column of a table is not better than it,
+  // but for a line of text that was taken for the table's first or last row.
+  const covers = (table: PlacedTable, old: PlacedTable) =>
+    lines.every(
+      (_, i) =>
+        i < old.from ||
+        i > old.to ||
+        (i >= table.from && i <= table.to) ||
+        texts.has(i),
+    );
+  /** The columns that something other than such a line stands in. */
+  const columnsOf = (old: PlacedTable) =>
+    old.columns.filter((_, c) =>
+      old.rows.some((row, i) => row[c] !== "" && !texts.has(old.from + i)),
+    ).length;
+  const whole = tablesAmong(rows, page, lines).filter((table) =>
+    printed.every(
+      (old) =>
+        !meets(table, old) ||
+        (covers(table, old) && table.columns.length >= columnsOf(old)),
+    ),
+  );
+  const isReplaced = (old: PlacedTable) => whole.some((t) => meets(t, old));
+  const tables = [...printed.filter((old) => !isReplaced(old)), ...whole].sort(
+    (a, b) => a.from - b.from,
+  );
+  return { ...as, tables, replaced: printed.filter(isReplaced) };
+}
+
+/** The printed lines of a page, top to bottom. */
+function rowsOfPage(page: PdfLayoutPage): PageRow[] {
   const items = page.items.filter((item) => item.text.trim().length > 0);
-  if (items.length === 0) return { pageNumber, lines: [], tables: [] };
+  if (items.length === 0) return [];
 
   const medianHeight = median(items.map((item) => item.height)) || 10;
   const rowTolerance = Math.max(2, medianHeight * 0.6);
@@ -647,7 +801,7 @@ export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
   for (const item of items)
     rowItems[nearestIndex(rowAnchors, item.y)]!.push(item);
   const wordRows = rowItems.map((its) => wordRowOf(its, medianHeight));
-  const rows: PageRow[] = rowAnchors.map((y, r) => ({
+  return rowAnchors.map((y, r) => ({
     y,
     words: wordRows[r]!.words,
     phrases: phrasesOf(
@@ -657,11 +811,22 @@ export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
       ),
     ),
   }));
+}
 
+/**
+ * The tables among these rows. With `lines`, the page's own, the rows may be
+ * of several of them, and only tables with such a row are given.
+ */
+function tablesAmong(
+  rows: readonly PageRow[],
+  page: PdfLayoutPage,
+  lines?: readonly PageRow[],
+): PlacedTable[] {
   // Too few words for a table, but still lines: a statement's last page can
   // hold one payment of three words.
-  if (items.length < 4) return { pageNumber, lines: rows, tables: [] };
+  if (rows.reduce((n, row) => n + (row.words?.length ?? 0), 0) < 4) return [];
 
+  const { pageNumber } = page;
   // Candidate regions: every row from the first multi-phrase one down, cut
   // at large vertical gaps, then settled against their own columns — which
   // is where titles, captions and paragraph lines drop out.
@@ -679,20 +844,24 @@ export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
   // mark past the right edge).
   const tables: PlacedTable[] = [];
   for (const region of regions) {
+    if (lines)
+      region.columns = columnsUnderWrapped(region.rows, region.columns);
     const pitch = median(
-      region.rows.slice(1).map((row, i) => region.rows[i]!.y - row.y),
+      region.rows.slice(1).map((row, i) => stepBetween(region.rows[i]!, row)),
     );
     let at = rows.indexOf(region.rows[region.rows.length - 1]!);
     for (let next = rows[at + 1]; next; next = rows[at + 1]) {
       if (
         isMulti(next) ||
-        rows[at]!.y - next.y > TABLE_BREAK_PITCHES * pitch ||
+        stepBetween(rows[at]!, next) > TABLE_BREAK_PITCHES * pitch ||
         !fitsAsCell(region.columns, next)
       )
         break;
       region.rows.push(next);
       at += 1;
     }
+
+    if (lines && !standsWrapped(region.rows, region.columns)) continue;
 
     const places = region.rows.length * region.columns.length;
     const runs = region.rows.reduce((n, row) => n + row.phrases.length, 0);
@@ -711,13 +880,25 @@ export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
     const grid = joined.map((cells) =>
       cells.map((phrases) => phrases.map((p) => p.text).join(" ")),
     );
-    if (isTableGrid(grid, grid[0]?.length ?? 0, region.rows.map(isMulti)))
+    const lastLines = joined.map((cells) =>
+      cells.map((phrases) => phrases.map((p) => p.last ?? p.text).join(" ")),
+    );
+    const top = region.rows[0]!;
+    const bottom = region.rows[region.rows.length - 1]!;
+    if (
+      isTableGrid(
+        grid,
+        grid[0]?.length ?? 0,
+        region.rows.map(isMulti),
+        lastLines,
+      )
+    )
       tables.push({
         pageNumber,
         rows: grid,
         ...(page.rightToLeft ? { rightToLeft: true as const } : {}),
-        top: region.rows[0]!.y,
-        bottom: region.rows[region.rows.length - 1]!.y,
+        top: top.y,
+        bottom: bottom.low ?? bottom.y,
         columns: joined[0]!.map((_, c) => {
           const phrases = joined.flatMap((cells) => cells[c]!);
           return {
@@ -725,9 +906,10 @@ export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
             end: Math.max(...phrases.map((p) => p.x1)),
           };
         }),
-        from: at - region.rows.length + 1,
-        to: at,
+        ...(lines
+          ? { from: linesOf(top, lines)[0], to: linesOf(bottom, lines)[1] }
+          : { from: at - region.rows.length + 1, to: at }),
       });
   }
-  return { pageNumber, lines: rows, tables };
+  return tables;
 }

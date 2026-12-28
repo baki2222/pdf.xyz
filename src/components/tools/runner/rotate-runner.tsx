@@ -51,6 +51,7 @@ import {
   grantAllows,
 } from "./restricted-grant";
 import { lazyPart } from "../lazy-part";
+import { OwnedPdf, OwnerPdfRefusal } from "./owner-password-parts";
 
 /**
  * Two or more PDFs: the batch (batch plan P1), its own chunk, fetched only
@@ -68,20 +69,6 @@ const RotateBatch = dynamic(
   },
 );
 const batch = (props: SinglePdfBatch) => <RotateBatch {...props} />;
-
-/**
- * The owner-password field, its refusal and the opened file's note
- * (`./owner-password-pdf`, over `./owner-password`), fetched only when a
- * refusal draws or the field has opened a file.
- */
-const OwnerPdfRefusal = dynamic(
-  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnerPdfRefusal)),
-  { loading: () => null },
-);
-const OwnedPdf = dynamic(
-  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnedPdf)),
-  { loading: () => null },
-);
 
 /**
  * Rotation lifts nothing — it is written under the author's encryption —
@@ -113,7 +100,12 @@ export function RotateRunner() {
   const [owned, setOwned] = useState<LoadedPdf | null>(null);
   if (owned)
     return (
-      <OwnedPdf pdf={owned} tool="rotate-pdf" toolName="Rotate PDF">
+      <OwnedPdf
+        pdf={owned}
+        tool="rotate-pdf"
+        toolName="Rotate PDF"
+        onReset={() => setOwned(null)}
+      >
         <RotateEditor pdf={owned} onReset={() => setOwned(null)} />
       </OwnedPdf>
     );

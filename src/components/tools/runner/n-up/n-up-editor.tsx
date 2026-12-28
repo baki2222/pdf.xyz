@@ -34,6 +34,7 @@ import { FileHeader } from "../single-pdf-runner";
 import { CheckboxField, PrivacyLine } from "../stamp-controls";
 import type { LoadedPdf } from "../use-single-pdf";
 import { NUpDiagram } from "./n-up-diagram";
+import { undrawnFieldsNote, undrawnMarksNote } from "./undrawn-marks";
 
 /*
  * Multiple Pages per Sheet's editor, mounted by `n-up-runner.tsx` on its
@@ -78,6 +79,8 @@ export function NUpEditor({
   };
 
   if (result) {
+    const fieldsNote = undrawnFieldsNote(result.undrawnFields, "on the sheets");
+    const marksNote = undrawnMarksNote(result.undrawnMarks, "on the sheets");
     const name = nUpOutputName(pdf.file.name, options.perSheet);
     return (
       <ResultPanel
@@ -93,11 +96,14 @@ export function NUpEditor({
             Links and form fields on the original pages are not clickable on the
             sheets: each page is placed as a drawing.
           </p>
-          {result.undrawnFields.length > 0 && (
+          {fieldsNote && (
             <p role="status" className="max-w-2xl text-sm">
-              Not on the sheets: the value of {result.undrawnFields.join(", ")}.
-              The file holds no drawing of it and it could not be drawn here, so
-              keep the original to show it.
+              {fieldsNote}
+            </p>
+          )}
+          {marksNote && (
+            <p role="status" className="max-w-2xl text-sm">
+              {marksNote}
             </p>
           )}
           <button

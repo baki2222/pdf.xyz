@@ -24,6 +24,7 @@ import { stretchesOf, usable, type Stretch } from "./marked-stretches";
 import { cyrillicSchwas, sameDrawing } from "./same-drawing";
 import { PRIVATE, PRIVATE_TEXT, SHAPED } from "./shaped-text";
 import type { TextItemLike } from "./text";
+import { loadPageTree } from "./load-page-tree";
 
 // In this part, not one of its own: what reads a font's glyphs is here already,
 // and each part more is an entry in the script every page loads first.
@@ -946,7 +947,7 @@ export const loadNamedLettersParts = () =>
   Promise.all([
     loadPdfLib(),
     import("./xref-duplicates"),
-    import("./page-tree"),
+    loadPageTree(),
     import("./security/document"),
   ]);
 

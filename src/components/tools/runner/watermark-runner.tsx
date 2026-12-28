@@ -8,6 +8,7 @@ import {
   DEFAULT_IMAGE_ROTATION,
   DEFAULT_IMAGE_SCALE,
   DEFAULT_TEXT_ROTATION,
+  TILE_FONT_SIZE,
   validateWatermarkText,
   WATERMARK_TILE_ROWS,
   WATERMARK_TILE_SPACINGS,
@@ -177,7 +178,9 @@ export function WatermarkEditor({
   );
   const rotation = mode === "image" ? imageRotation : textRotation;
   const setRotation = mode === "image" ? setImageRotation : setTextRotation;
-  const [fontSize, setFontSize] = useState(60);
+  // Null until the slider is moved: Tile then starts smaller, so it draws
+  // rows, and one mark goes back to its own size.
+  const [chosenSize, setFontSize] = useState<number | null>(null);
   const [font, setFont] = useState<StampFontFamily>("helvetica");
   const [color, setColor] = useState<ColorChoice>("gray");
   const [customHex, setCustomHex] = useState(() => rgbToHex(WATERMARK_INK));
@@ -185,6 +188,7 @@ export function WatermarkEditor({
   // A spot picked on the preview, in place of a cell; a cell clears it.
   const [point, setPoint] = useState<WatermarkPoint | null>(null);
   const [tile, setTile] = useState(false);
+  const fontSize = chosenSize ?? (tile ? TILE_FONT_SIZE : 60);
   // How tiled copies repeat (audit watermark-pdf#4); Normal and Offset rows
   // are the layout Tile across the page always drew.
   const [tileSpacing, setTileSpacing] =

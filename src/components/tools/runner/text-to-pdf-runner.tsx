@@ -35,7 +35,7 @@ import {
   HandoffProblem,
 } from "./handoff-notice";
 import { useToolHandoff } from "./use-tool-handoff";
-import { TextSourceNotes } from "./text-source-notes";
+import { ResultNotes, TextSourceNotes } from "./text-source-notes";
 import { decodeTextFile, describeDecoding } from "@/lib/text/decode-text-file";
 import {
   TEXT_PICKER_ACCEPT,
@@ -246,6 +246,12 @@ export function TextToPdfRunner() {
   );
 }
 
+interface Made {
+  bytes: Uint8Array;
+  /** What it does not show as typed, in a sentence each. */
+  notes: string[];
+}
+
 function TextToPdfEditor({
   boxId,
   source,
@@ -265,7 +271,7 @@ function TextToPdfEditor({
   page: TextPageOptions;
   onPage: (next: Partial<TextPageOptions>) => void;
 }) {
-  const { busy, error, result, run, reset } = useAsyncRun<Uint8Array>();
+  const { busy, error, result, run, reset } = useAsyncRun<Made>();
   const headingId = useId();
   const [showHeading, setShowHeading] = useState(true);
   const characterCount = source.text.length;
@@ -282,22 +288,25 @@ function TextToPdfEditor({
   }, [source.readNote, source.text]);
 
   const onRun = () =>
-    run(() =>
-      textToPdf(source.text, {
+    run(async () => {
+      const notes: string[] = [];
+      const bytes = await textToPdf(source.text, {
         ...page,
         // A cleared box means no heading on the pages, and the Title falls
         // back to the file's name (review, 2026-12-06: it printed "Text
         // document", a heading nobody typed, on every page).
         title: headingOf(source).trim() || fileStem(source),
         showTitle: showHeading && headingOf(source).trim() !== "",
-      }),
-    );
+        onNote: (note) => notes.push(note),
+      });
+      return { bytes, notes };
+    });
 
   if (result) {
     return (
       <ResultPanel
         title="PDF created"
-        summary={`${formatBytes(result.byteLength)} · ${characterCount.toLocaleString()} characters converted`}
+        summary={`${formatBytes(result.bytes.byteLength)} · ${characterCount.toLocaleString()} characters converted`}
         onReset={() => {
           // The result lives in THIS component's hook; emptying the text alone
           // left the success panel up with "0 characters converted".
@@ -305,17 +314,18 @@ function TextToPdfEditor({
           onSource({ name: "text.txt", text: "" });
           onClearError();
         }}
-        output={outputFile(result, filename)}
+        output={outputFile(result.bytes, filename)}
         onAdjust={reset}
       >
         <button
           type="button"
-          onClick={() => downloadBytes(result, filename)}
+          onClick={() => downloadBytes(result.bytes, filename)}
           className={buttonVariants({ variant: "primary", size: "lg" })}
         >
           <Download className="size-4" aria-hidden />
           Download PDF
         </button>
+        <ResultNotes notes={result.notes} />
       </ResultPanel>
     );
   }

@@ -148,6 +148,11 @@ export interface SvgSample {
   pt: readonly [number, number];
   /** Words that must be text in the PDF. */
   words?: readonly string[];
+  /**
+   * An animation as it is at its start, with nothing that moves: the browser's
+   * picture of the drawing itself is of whatever moment it was taken in.
+   */
+  still?: string;
 }
 
 export interface DrawingProof {
@@ -181,7 +186,7 @@ export async function proveDrawings(
       };
     const texts = await Promise.all(
       some.map(async (s) => {
-        const decoded = await decodeDrawing(bytesOf(s.svg));
+        const decoded = await decodeDrawing(bytesOf(s.still ?? s.svg));
         const text = decoded.ok ? decoded.text : "";
         return text.includes(`"${SVG_NS}"`)
           ? text

@@ -14,7 +14,6 @@ import {
   DEFAULT_REMOVE_REPEATED_LINES,
   markdownOutputName,
   markdownSummary,
-  type PdfToMarkdownResult,
 } from "@/lib/pdf/pdf-to-markdown";
 import {
   PAGE_HEADINGS_HINT,
@@ -34,6 +33,7 @@ import {
 import { RunBar } from "./run-bar";
 import { FileHeader, SinglePdfRunner } from "./single-pdf-runner";
 import type { LoadedPdf } from "./use-single-pdf";
+import { FormAnswersNote } from "./form-answers-note";
 import { NoSelectableTextNote } from "./no-text-note";
 
 export function PdfToMarkdownRunner() {
@@ -58,7 +58,7 @@ export function PdfToMarkdownEditor({
   onReset: () => void;
 }) {
   const { busy, error, result, run, reset } =
-    useAsyncRun<PdfToMarkdownResult>();
+    useAsyncRun<Awaited<ReturnType<typeof pdfToMarkdown>>>();
   const [removeRepeatedLines, setRemoveRepeatedLines] = useState(
     DEFAULT_REMOVE_REPEATED_LINES,
   );
@@ -100,6 +100,7 @@ export function PdfToMarkdownEditor({
       >
         {result.hasMarkdown ? (
           <div className="flex flex-col gap-4">
+            <FormAnswersNote count={result.formAnswers} />
             {/* A named, focusable region: a keyboard can scroll it (axe
                 scrollable-region-focusable, found on the result 2026-11-18;
                 PDF to Text had the same fix a day earlier). */}
@@ -131,7 +132,10 @@ export function PdfToMarkdownEditor({
           // extraction is enabled". That tool is not AI (pdftotext word
           // positions) and needs selectable text too, so it cannot help a
           // PDF that reached this note (removed 2026-10-31).
-          <NoSelectableTextNote />
+          <div className="flex flex-col gap-4">
+            <FormAnswersNote count={result.formAnswers} madeFile={false} />
+            <NoSelectableTextNote />
+          </div>
         )}
       </ResultPanel>
     );

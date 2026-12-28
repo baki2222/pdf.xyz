@@ -193,6 +193,9 @@ export function copyFiles(): string[] {
     // Flatten PDF's refusal of a dynamic XFA form and its download names,
     // moved out of the engine (2026-11-29) so the page loads without it.
     path.join(ROOT, "src", "lib", "pdf", "flatten-copy.ts"),
+    // What a text made into a PDF lost to an empty box (2026-12-28): the
+    // note on the result. Walked from its first file.
+    path.join(ROOT, "src", "lib", "pdf", "run-faces.ts"),
     // Create Fillable Forms' edits to existing fields (2026-11-29, audit
     // create-forms#6): the card's refusals. Walked from its first file.
     path.join(ROOT, "src", "lib", "pdf", "existing-fields.ts"),
@@ -225,6 +228,7 @@ export function copyFiles(): string[] {
     path.join(ROOT, "src", "lib", "pdf", "pdf-to-tiff-options.ts"),
     // PDF to HTML and PDF to EPUB (2026-12-23): their hints and notes.
     path.join(ROOT, "src", "lib", "pdf", "reflow-options.ts"),
+    path.join(ROOT, "src", "lib", "pdf", "form-answers.ts"),
     path.join(ROOT, "src", "lib", "pdf", "pdf-to-html.ts"),
     // Verify PDF Signatures (2026-12-23): every sentence of its report.
     path.join(ROOT, "src", "lib", "pdf", "signature-check", "copy.ts"),
@@ -293,6 +297,9 @@ export function copyFiles(): string[] {
     // The pdf.js board's page limit as the reader:'pdfjs' tool pages state it
     // (2026-11-10), beside the constant the guard enforces.
     path.join(ROOT, "src", "lib", "pdf", "pdfjs-board-limit.ts"),
+    // What Merge PDF says of a file name it could not draw as it is
+    // (2026-12-28, organize-2). Walked from its first file.
+    path.join(ROOT, "src", "lib", "pdf", "name-runs.ts"),
     // Chat with PDF's line on how a longer file's pages are chosen
     // (2026-11-16, audit #30 slice 3), drawn by the panel only when the
     // observed worker proves `chatRetrieval`; chat-retrieval-copy.test.ts

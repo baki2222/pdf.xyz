@@ -34,11 +34,13 @@ it("writes the same bytes as before the reading was shared", async () => {
   for (const hostile of [false, true])
     for (const includePageHeadings of [true, false])
       for (const removeRepeatedLines of [true, false]) {
-        const { markdown, ...facts } = await pdfToMarkdown(
+        const { markdown, formAnswers, ...facts } = await pdfToMarkdown(
           await guidePdf({ hostile, bookmarks: true }),
           { sourceName: "guide.pdf", includePageHeadings, removeRepeatedLines },
           legacy,
         );
+        // Counted since 2026-12-28, after the file was recorded: no form here.
+        expect(formAnswers).toBe(0);
         out.push(
           `=== hostile=${hostile} pages=${includePageHeadings} trim=${removeRepeatedLines}\n${JSON.stringify(facts)}\n${markdown}\n`,
         );

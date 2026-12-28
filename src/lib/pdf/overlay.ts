@@ -1,5 +1,6 @@
 import type { isolatePageContent as IsolatePageContent } from "./content-isolation";
 import type { PDFDict, PDFDocument, PDFEmbeddedPage, PDFPage } from "pdf-lib";
+import type { drawFieldIn } from "./auto-text";
 import type { repairFieldTree } from "./form-tree";
 import { PdfDecodeBudgetError, asDecodeBudgetRefusal } from "./decode-budget";
 import { PdfEncryptedError, PdfEngineError } from "./engine";
@@ -696,11 +697,15 @@ function sendNewestStreamToBack(lib: PdfLibModule, page: PDFPage): void {
  * "Maximum call stack size exceeded" out of n-up, and a diamond hung it
  * (`res2-field-trees.test.ts`). A tree too deep to repair throws the typed
  * unreadable refusal.
+ *
+ * `draw` is `./auto-text`'s, handed in for the same reason: this module is in
+ * a tool page's first load. The caller fetches it for a file with a form.
  */
 export function drawFieldValues(
   lib: PdfLibModule,
   doc: PDFDocument,
   repair: typeof repairFieldTree,
+  draw: typeof drawFieldIn | undefined,
 ): string[] {
   const { PDFBool, PDFDict, PDFName, PDFSignature } = lib;
   const { PDFDropdown, PDFOptionList, PDFTextField } = lib;
@@ -737,11 +742,8 @@ export function drawFieldValues(
     } catch {
       drawable = false;
     }
-    const redraw = (
-      field as { defaultUpdateAppearances?: (f: typeof font) => void }
-    ).defaultUpdateAppearances;
     try {
-      if (drawable) redraw?.call(field, font);
+      if (drawable) draw?.(lib, field, font);
     } catch {
       drawable = false;
     }
@@ -815,15 +817,20 @@ function annotationPainted(flags: number, mode: "view" | "print"): boolean {
  * a print-only stamp (F = NoView|Print) never reached the printed booklet and
  * a screen-only one (F = 0) was baked into the content and printed
  * (`sheet-embed-output.test.ts`).
+ *
+ * Returns the kind (`/Subtype`) of each comment it left out because the file
+ * holds no drawing of it: those a reader draws itself. Links and pop-ups show
+ * nothing, and a form field's value is `drawFieldValues`' to report.
  */
 export function bakeAnnotationAppearances(
   lib: PdfLibModule,
   page: PDFPage,
   mode: "view" | "print" = "view",
-): void {
+): string[] {
   const { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef, PDFStream } = lib;
+  const undrawn: string[] = [];
   const annots = page.node.Annots();
-  if (!annots) return;
+  if (!annots) return undrawn;
   const context = page.doc.context;
   const num = (value: unknown) =>
     value instanceof PDFNumber ? value.asNumber() : undefined;
@@ -848,12 +855,13 @@ export function bakeAnnotationAppearances(
   for (let i = 0; i < annots.size(); i += 1) {
     const annot = annots.lookup(i);
     if (!(annot instanceof PDFDict)) continue;
-    if (annot.lookup(PDFName.of("Subtype")) === PDFName.of("Popup")) continue;
+    const subtype = annot.lookup(PDFName.of("Subtype"));
+    if (subtype === PDFName.of("Popup")) continue;
     const flags = num(annot.lookup(PDFName.of("F"))) ?? 0;
     if (!annotationPainted(flags, mode)) continue;
     const ap = annot.lookup(PDFName.of("AP"));
-    if (!(ap instanceof PDFDict)) continue;
-    let raw: unknown = ap.get(PDFName.of("N"));
+    let raw: unknown =
+      ap instanceof PDFDict ? ap.get(PDFName.of("N")) : undefined;
     const resolved = raw instanceof PDFRef ? context.lookup(raw) : raw;
     if (resolved instanceof PDFDict) {
       // A stateful appearance (check box, radio): pick the current state.
@@ -862,7 +870,15 @@ export function bakeAnnotationAppearances(
       raw = resolved.get(state);
     }
     const ref = streamRef(raw);
-    if (!ref) continue;
+    if (!ref) {
+      if (
+        subtype instanceof PDFName &&
+        subtype !== PDFName.of("Link") &&
+        subtype !== PDFName.of("Widget")
+      )
+        undrawn.push(subtype.decodeText());
+      continue;
+    }
     const stream = context.lookup(ref, PDFStream);
     const rect = numbers(annot.lookup(PDFName.of("Rect")), 4);
     const bbox = numbers(stream.dict.lookup(PDFName.of("BBox")), 4);
@@ -904,6 +920,7 @@ export function bakeAnnotationAppearances(
       lib.popGraphicsState(),
     );
   }
+  return undrawn;
 }
 
 /**

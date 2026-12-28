@@ -3,8 +3,9 @@
  * the browser runner and the Node tests run the same code.
  *
  *  - "original": the photo as taken (colour).
- *  - "document": high-contrast grayscale. Luminance (Rec. 601), then the
- *    darkest and lightest {@link DOCUMENT_CLIP} of pixels are clipped and the
+ *  - "document": high-contrast grayscale. Luminance (Rec. 601), each part
+ *    divided by the brightness of the paper around it (`./scan-even-light`:
+ *    a shadow is lifted, a picture on the page is not), then the darkest and lightest {@link DOCUMENT_CLIP} of pixels are clipped and the
  *    rest stretched across 0–255, so a grey, dim photo of paper becomes white
  *    paper with dark text. One channel: the PDF stores it as DeviceGray.
  *  - "bw": black & white, 1 bit per pixel. A fixed threshold fails on a
@@ -21,6 +22,8 @@
  * `scan-to-pdf.test.ts` holds each filter to what it claims (one channel;
  * only 0 and 255; an uneven background read as paper).
  */
+
+import { evenLight } from "./scan-even-light";
 
 export type ScanEnhancement = "original" | "document" | "bw";
 
@@ -60,11 +63,22 @@ export function luminance(rgba: Uint8ClampedArray | Uint8Array): Uint8Array {
   return out;
 }
 
-/** "document": luminance, clipped and stretched to the full 0–255 range. */
+/**
+ * "document": luminance with the light evened (`./scan-even-light`), clipped
+ * and stretched to the full 0–255 range.
+ */
 export function documentPlane(
   rgba: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
 ): Uint8Array {
   const plane = luminance(rgba);
+  if (plane.length !== width * height) {
+    throw new RangeError(
+      `documentPlane: ${plane.length} pixels for ${width}×${height}.`,
+    );
+  }
+  evenLight(plane, rgba, width, height);
   const histogram = new Uint32Array(256);
   for (const v of plane) histogram[v]! += 1;
   const clip = Math.floor(plane.length * DOCUMENT_CLIP);

@@ -38,7 +38,7 @@ import {
  *  - The right-to-left scripts are the UNSUPPORTED_SCRIPTS rows whose stated
  *    reason is right-to-left layout, and the emoji sentence exists only while
  *    an "emoji" row does, so the day either capability lands and its rows go,
- *    the sentence naming it goes with them (see `rtlSentence`, `emojiSentence`).
+ *    the words naming it go with them (see `rtlSentence`, `emojiClause`).
  *  - Output name: `textPdfOutputName` -> `outputName(name, "pdf", "pdf")`, and
  *    the runner's source name defaults to "text.txt", so notes.txt saves as
  *    notes-pdf.pdf and pasted text as text-pdf.pdf.
@@ -60,10 +60,10 @@ import {
  *  - a SHOWN heading is part of the body font's corpus (`[text, title]`), so
  *    a Chinese file name moved an English body off Courier onto Noto Sans SC;
  *    a hidden one is left out (`text-to-pdf-heading.test.ts`);
- *  - Chinese + Bengali is refused ("This text mixes Chinese and Bengali");
- *    English + Bengali and Polish + Bengali both convert (Bengali face);
- *  - Arabic, Hebrew, Thai and an emoji are each refused with the characters
- *    shown and the UNSUPPORTED_SCRIPTS reason;
+ *  - English + Bengali and Polish + Bengali both convert (Bengali face);
+ *  - Chinese + Bengali, Arabic, Hebrew, Thai and an emoji were refused until
+ *    2026-12-28. The first is drawn in two faces now, and the others leave an
+ *    empty box each that the result names (`run-faces.test.ts`);
  *  - SUPERSEDED, history kept: "bytes of a Windows-1252 file decoded by
  *    `Blob.text()` become U+FFFD … no warning; a UTF-16LE file with BOM
  *    likewise converts, garbled", and "the mono face collapses to proportional
@@ -105,14 +105,12 @@ const rtlScripts = UNSUPPORTED_SCRIPTS.filter((entry) =>
 
 const rtlSentence =
   rtlScripts.length > 0
-    ? ` ${listOf(rtlScripts)} ${rtlScripts.length > 1 ? "stop" : "stops"} the conversion with an explanation: this tool places each line from the left margin rightward, so a right-to-left line would read in reverse.`
+    ? ` ${listOf(rtlScripts)} letters get boxes too: this tool places each line from the left margin rightward, so a right-to-left line would read in reverse.`
     : "";
 
-const emojiSentence = UNSUPPORTED_SCRIPTS.some(
-  (entry) => entry.name === "emoji",
-)
-  ? " Emoji stop it too, because colour emoji are not embedded, so delete them before converting."
-  : "";
+const emojiClause = UNSUPPORTED_SCRIPTS.some((entry) => entry.name === "emoji")
+  ? ", such as a colour emoji like 😀,"
+  : ",";
 
 const content: ToolContent = {
   slug: "text-to-pdf",
@@ -124,7 +122,7 @@ const content: ToolContent = {
   intro: [
     `Paste text into the box or drop in a .txt file, press Create PDF, and you get a PDF with a page-of-total counter in the footer and a small heading on every page: the loaded file's name minus the extension, or "text" for pasted text. Converting one file, you can type another heading in the ${TEXT_HEADING_LABEL} box, or clear it or turn off ${TEXT_SHOW_HEADING_LABEL} for pages with no heading. ${TEXT_PAGE_SETUP_SENTENCE} Long lines wrap at spaces, a word too long for one line is broken, ${TEXT_TAB_PHRASE}, Windows and old Mac line endings are normalised, and blank lines and leading indentation are kept.`,
     `Everything happens inside this browser tab, and your text is not uploaded anywhere. The cap is ${MAX_SOURCE_MB} MB: a file is checked by its size when you load it, and the text is checked again, in UTF-8 bytes, when you convert. A file that starts with a byte-order mark is read in the UTF-8 or UTF-16 encoding it declares; otherwise its bytes are inspected and it is read as UTF-16, UTF-8 or Windows-1252 (ANSI), and a note under the box names the encoding whenever it had to be assumed.`,
-    `Western European text is set in Courier, one of the standard fonts PDF readers supply themselves, so no font is downloaded or embedded. ${monospaceClaimSentence()} Where Courier cannot draw a character but that face can, as with Polish or Russian letters (even one in a shown heading), the monospace face (Geist Mono) is fetched from pdf.xyz's own server and embedded with only the characters you used, so columns aligned with spaces stay aligned as long as each line fits the page width. Any other character, such as Greek, Chinese or Bengali, in the text or a shown heading, switches the whole body to a proportional Noto face, and space-aligned columns then stop lining up.`,
+    `Western European text is set in Courier, one of the standard fonts PDF readers supply themselves, so no font is downloaded or embedded. ${monospaceClaimSentence()} Where Courier cannot draw a character but that face can, as with Polish or Russian letters (even one in a shown heading), the monospace face (Geist Mono) is fetched from pdf.xyz's own server and embedded with only the characters you used, so columns aligned with spaces stay aligned as long as each line fits the page width. Another script, such as Greek, Chinese or Bengali, in the text or a shown heading, switches the whole body to a proportional Noto face, and space-aligned columns then stop lining up.`,
   ],
 
   useCases: [
@@ -146,7 +144,7 @@ const content: ToolContent = {
     },
     {
       title: "Typeset text beyond the Western European alphabet",
-      body: `Characters Courier cannot draw are set in the bundled monospace face (Geist Mono) when it can draw every one of them, and otherwise in one of ${scriptPacks.length} bundled Noto faces (${faceLabels}), picked to match the script; the conversion halts with an explanation naming any character none of them can draw.`,
+      body: `Characters Courier cannot draw are set in the bundled monospace face (Geist Mono) when it can draw every one of them, and otherwise in one of ${scriptPacks.length} bundled Noto faces (${faceLabels}), picked to match the script. A character none of them can draw leaves an empty box, and the result names it.`,
     },
   ],
 
@@ -180,7 +178,7 @@ const content: ToolContent = {
     },
     {
       q: "Which languages and scripts come out correctly?",
-      a: `Beyond Western European characters, text in ${scripts} gets a bundled face embedded in the file: the Geist Mono monospace face where it can draw every character, as for Polish or Russian, and otherwise a Noto face.${rtlSentence}${emojiSentence} Any other script without a bundled font is refused with the offending characters shown; the converter never swaps a character it cannot draw for a placeholder. One document cannot mix scripts that need different fonts, and a shown heading counts as part of the document here, so put, say, Chinese and Bengali passages in separate files.`,
+      a: `Beyond Western European characters, text in ${scripts} gets a bundled face embedded in the file: the Geist Mono monospace face where it can draw every character, as for Polish or Russian, and otherwise a Noto face. Where no one face has every character, as with Chinese beside Bengali, each part is set in a face that has it. The converter leaves an empty box in place of a character none of our fonts has${emojiClause} and a note on the result names those characters and counts them.${rtlSentence} Any other script without a bundled font, such as Thai, gets boxes as well.`,
     },
     {
       q: "Can I choose A4, landscape, a bigger text size, narrower margins or another font?",

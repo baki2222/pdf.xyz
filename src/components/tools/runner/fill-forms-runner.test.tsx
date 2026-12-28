@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+// @native-canvas
 /**
  * The Fill Forms runner, driven the way a person drives it, and judged on what
  * they read and the file they download.
@@ -364,9 +365,9 @@ describe(
       });
       await screen.findByTitle("first.name", undefined, { timeout: 10_000 });
 
-      expect(
-        screen.getByRole("textbox", { name: "first.name" }),
-      ).toBeInstanceOf(HTMLInputElement);
+      expect(screen.getByRole("textbox", { name: "name" })).toBeInstanceOf(
+        HTMLInputElement,
+      );
       expect(screen.getByRole("textbox", { name: "notes" })).toBeInstanceOf(
         HTMLTextAreaElement,
       );

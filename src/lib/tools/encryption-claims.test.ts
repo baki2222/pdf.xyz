@@ -419,9 +419,10 @@ describe("encryption claims on tool pages match the runner's reader", () => {
  * of the author's grants (`./restricted-grant`, refused when withheld).
  */
 // `./owner-password-pdf` is the single-file runners' door to it (review
-// 2026-11-17 moved their part of the field out of their first load).
+// 2026-11-17 moved their part of the field out of their first load), and
+// `./owner-password-door` the wiring four of them share (2026-12-28).
 const OFFERS_FIELD =
-  /["']\.\/(?:owner-password|owner-password-pdf|grayscale-password)["']/;
+  /["']\.\/(?:owner-password|owner-password-pdf|owner-password-parts|owner-password-door|grayscale-password)["']/;
 
 function refusesRestricted(slug: string): boolean {
   const meets = restrictedFileMeets(slug);
@@ -447,18 +448,35 @@ describe("every runner that refuses a restricted PDF offers the owner password, 
     expect(refusing.length).toBeGreaterThan(15);
     expect(refusing.length).toBeLessThan(40);
     expect(offering).toEqual([
+      "booklet-pdf",
       "extract-images",
       "extract-pages",
       "grayscale-pdf",
       "merge-pdf",
+      "n-up-pdf",
+      "organize-pages",
       "remove-pages",
       "rotate-pdf",
+      "split-pdf",
+      "split-pdf-pages-in-half",
     ]);
     // The field's own list of tools is the offering set minus Grayscale,
     // whose field came first (`grayscale-password.tsx`, the same form).
-    expect([...OWNER_PASSWORD_TOOLS].sort()).toEqual(
-      offering.filter((s) => s !== "grayscale-pdf"),
+    // The picture tools (2026-12-28) open a restricted file, and offer the
+    // field for one that needs a password to open.
+    const pictures = OWNER_PASSWORD_TOOLS.filter(
+      (s) => restrictedFileMeets(s) === "opens",
     );
+    expect([...pictures].sort()).toEqual([
+      "pdf-to-jpg",
+      "pdf-to-png",
+      "pdf-to-tiff",
+    ]);
+    for (const slug of pictures)
+      expect(OFFERS_FIELD.test(runnerSource(slug)!), slug).toBe(true);
+    expect(
+      OWNER_PASSWORD_TOOLS.filter((s) => !pictures.includes(s)).sort(),
+    ).toEqual(offering.filter((s) => s !== "grayscale-pdf"));
     for (const { why } of OWNER_PASSWORD_LEFT_OUT)
       expect(why.length).toBeGreaterThan(40);
   });
@@ -474,9 +492,10 @@ describe("every runner that refuses a restricted PDF offers the owner password, 
     );
     expect(stripped).not.toBe(merge);
     expect(OFFERS_FIELD.test(stripped)).toBe(false);
-    // A typical refusing runner, as the catalogue mounts it.
-    expect(OFFERS_FIELD.test(runnerSource("split-pdf")!)).toBe(false);
-    expect(refusesRestricted("split-pdf")).toBe(true);
+    // A typical refusing runner, as the catalogue mounts it. Until
+    // 2026-12-28 this was Split PDF, which has the field now.
+    expect(OFFERS_FIELD.test(runnerSource("crop-pdf")!)).toBe(false);
+    expect(refusesRestricted("crop-pdf")).toBe(true);
     // The grant tools are refusers too, though they open the file.
     expect(refusesRestricted("rotate-pdf")).toBe(true);
     // A pdf.js reader opens a restricted file: not a refuser.

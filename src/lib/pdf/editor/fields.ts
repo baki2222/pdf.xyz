@@ -1,8 +1,10 @@
 import type { PDFDocument, PDFFont, PDFPage } from "pdf-lib";
 import type { repairFieldTree } from "../form-tree";
 import type { PdfLibModule } from "../pdf-lib";
+import { drawFieldIn, fitAutomatically } from "../auto-text";
 import { PdfEngineError } from "../engine";
 import { assertFormFieldTextDrawable } from "../unicode-font";
+import { isUnseen, readLook, type FieldLook } from "./field-look";
 import {
   rectAnchor,
   viewerRectToContent,
@@ -43,12 +45,16 @@ export type FileFieldType =
 export type FieldFill = string | boolean;
 
 export interface FileFieldWidget {
+  /** pdf.js's id for it (its reference), or absent for one written in place. */
+  id?: string;
   /** 0-based page of the SOURCE file. */
   source: number;
   /** The widget's box in content space. */
   rect: { x0: number; y0: number; x1: number; y1: number };
   /** A radio button: the option it stands for. */
   option?: string;
+  /** How the file has its letters drawn, for the control over it. */
+  look: FieldLook;
 }
 
 /** One of the file's own fields, as the editor shows it. */
@@ -57,6 +63,10 @@ export interface FileField {
   type: FileFieldType;
   readOnly: boolean;
   multiline: boolean;
+  /** The most letters it takes, when it has a limit. */
+  maxLength?: number;
+  /** One letter to a box: `maxLength` boxes. */
+  comb?: boolean;
   options: string[];
   /** Its value as read: text, the chosen option, or ticked. */
   value: FieldFill;
@@ -111,10 +121,14 @@ export function readFileFields(
     let value: FieldFill = "";
     let options: string[] = [];
     let multiline = false;
+    let maxLength: number | undefined;
+    let comb = false;
     if (field instanceof lib.PDFTextField) {
       type = "text";
       value = safe(() => field.getText() ?? "", "");
       multiline = safe(() => field.isMultiline(), false);
+      maxLength = safe(() => field.getMaxLength(), undefined);
+      comb = !!maxLength && safe(() => field.isCombed(), false);
     } else if (field instanceof lib.PDFCheckBox) {
       type = "checkbox";
       value = safe(() => field.isChecked(), false);
@@ -122,14 +136,23 @@ export function readFileFields(
       type = "radio";
       options = safe(() => field.getOptions(), []);
       value = safe(() => field.getSelected() ?? "", "");
-    } else if (field instanceof lib.PDFDropdown) {
-      type = "dropdown";
+    } else if (
+      field instanceof lib.PDFDropdown ||
+      field instanceof lib.PDFOptionList
+    ) {
+      type = field instanceof lib.PDFDropdown ? "dropdown" : "optionlist";
       options = safe(() => field.getOptions(), []);
-      value = safe(() => field.getSelected()[0] ?? "", "");
-    } else if (field instanceof lib.PDFOptionList) {
-      type = "optionlist";
-      options = safe(() => field.getOptions(), []);
-      value = safe(() => field.getSelected()[0] ?? "", "");
+      // A file may store a code for each option, beside its words.
+      const codes = safe(
+        () => field.acroField.getOptions().map((o) => o.value.decodeText()),
+        [],
+      );
+      const words = (s: string) =>
+        options.includes(s) ? s : (options[codes.indexOf(s)] ?? s);
+      value = safe(() => field.getSelected().map(words).join(", "), "");
+      // An answer of the visitor's own, or more than one: the control is the
+      // only place where it is seen, and shows nothing but its options.
+      if (value && !options.includes(value)) options = [value, ...options];
     } else if (field instanceof lib.PDFSignature) {
       type = "signature";
     }
@@ -137,7 +160,8 @@ export function readFileFields(
     const list = safe(() => field.acroField.getWidgets(), []);
     list.forEach((widget, i) => {
       const r = safe(() => widget.getRectangle(), null);
-      if (!r) return;
+      // An answer typed over a place that no reader shows would never be seen.
+      if (!r || isUnseen(lib, widget)) return;
       const ref = doc.context.getObjectRef(widget.dict);
       const p = widget.P();
       const source =
@@ -145,11 +169,15 @@ export function readFileFields(
         (ref ? annotPage.get(refKey(ref)) : undefined);
       if (source === undefined) return;
       widgets.push({
+        ...(ref
+          ? { id: `${ref.objectNumber}R${ref.generationNumber || ""}` }
+          : {}),
         source,
         rect: { x0: r.x, y0: r.y, x1: r.x + r.width, y1: r.y + r.height },
         ...(type === "radio" && options[i] !== undefined
           ? { option: options[i] }
           : {}),
+        look: safe(() => readLook(lib, field, widget), { size: 0, border: 0 }),
       });
     });
     out.push({
@@ -157,6 +185,7 @@ export function readFileFields(
       type,
       readOnly: safe(() => field.isReadOnly(), false),
       multiline,
+      ...(maxLength ? { maxLength, comb } : {}),
       options,
       value,
       widgets,
@@ -214,7 +243,7 @@ export function fillFileFields(
         throw new PdfEngineError(`“${name}” takes at most ${max} characters.`);
       }
       field.setText(text);
-      field.defaultUpdateAppearances(font);
+      drawFieldIn(lib, field, font);
     } else if (field instanceof lib.PDFCheckBox) {
       if (value === true || value === "Yes") field.check();
       else field.uncheck();
@@ -235,7 +264,7 @@ export function fillFileFields(
       )
         field.select(text);
       else throw new PdfEngineError(`“${text}” is not an option of “${name}”.`);
-      field.defaultUpdateAppearances(font);
+      drawFieldIn(lib, field, font);
     } else {
       throw new PdfEngineError(
         `The form field “${name}” can't be filled here.`,
@@ -359,6 +388,7 @@ export function writeNewFields(
         if (f.multiline) field.enableMultiline();
         if (f.value) field.setText(f.value);
         field.addToPage(page, place(f));
+        fitAutomatically(lib, field, font);
         break;
       }
       case "checkbox": {
@@ -372,6 +402,7 @@ export function writeNewFields(
         field.addOptions(f.options.map((o) => o.trim()));
         if (f.value) field.select(f.value);
         field.addToPage(page, place(f));
+        fitAutomatically(lib, field, font);
         break;
       }
       case "radio": {

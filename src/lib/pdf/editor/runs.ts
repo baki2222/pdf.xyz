@@ -2,8 +2,10 @@ import { contentToViewer, type ExportFrame } from "./geometry";
 import type {
   EditorFont,
   Rect,
+  RestOfLine,
   RetypedParagraph,
   TextEditObject,
+  TextSetting,
 } from "./model";
 import { oneSpelling } from "../alike-letters";
 import { needsUnicodeFace } from "./text";
@@ -36,6 +38,8 @@ export interface RunStyle {
   fontName: string;
   /** Where its glyphs begin and end on the baseline (`describeRun`). */
   span?: [number, number] | null;
+  /** How wide words written in its place are (`describeRun`). */
+  setting?: TextSetting | null;
   /** Why it cannot be edited, or null. */
   refusal: string | null;
   /** An invisible text layer (OCR): not offered for editing. */
@@ -158,6 +162,7 @@ export function textEditFromRun(
   run: TextRun,
   style: RunStyle,
   text: string = run.str,
+  line?: RestOfLine,
 ): TextEditObject {
   return {
     id,
@@ -174,6 +179,8 @@ export function textEditFromRun(
     bold: style.bold,
     italic: style.italic,
     ownChars: style.ownChars,
+    setting: style.setting,
+    ...(line ? { line } : {}),
     fontName: style.fontName,
     baseX: run.baseX,
     baseY: run.baseY,
