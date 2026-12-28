@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
   pdfObjects,
@@ -37,6 +38,37 @@ describe("packing what Chromium printed", () => {
     // A later version stays.
     const newer = printedPdf({ head: "%PDF-1.7\n%\u00d3\n" });
     expect(text(await packPrintedPdf(newer)).slice(0, 9)).toBe("%PDF-1.7\n");
+  });
+
+  it("the list gives each object its place, and its turn within its stream", async () => {
+    // Readers find an object by its number and forgive a wrong turn here.
+    const packed = Buffer.from(
+      await packPrintedPdf(printedPdf({ objects: printedObjects(300) })),
+    );
+    const streamAt = (at: number) => {
+      const from = packed.indexOf(">>stream\n", at) + 9;
+      return inflateSync(packed.subarray(from));
+    };
+    const listAt = Number(/startxref\n(\d+)\n%%EOF\n$/.exec(text(packed))![1]);
+    const list = streamAt(listAt);
+    // Eight bytes a row, each the difference from the row above.
+    const rows = Array.from({ length: list.length / 8 }, () => Buffer.alloc(7));
+    rows.forEach((row, i) =>
+      row.forEach((_, k) => {
+        row[k] = list[i * 8 + 1 + k]! + (rows[i - 1]?.[k] ?? 0);
+      }),
+    );
+    let inStreams = 0;
+    rows.forEach((row, n) => {
+      const [kind, a, b] = [row[0], row.readUInt32BE(1), row.readUInt16BE(5)];
+      if (n === 0) return expect([kind, a, b]).toEqual([0, 0, 65535]);
+      if (kind === 1)
+        return expect(text(packed.subarray(a, a + 12))).toContain(`${n} 0 obj`);
+      inStreams += 1;
+      const numbers = text(streamAt(rows[a]!.readUInt32BE(1))).split(" ");
+      expect(Number(numbers[b * 2])).toBe(n);
+    });
+    expect(inStreams).toBe(306);
   });
 
   it("holds them all when they fill more than one stream", async () => {
@@ -95,13 +127,19 @@ describe("packing what Chromium printed", () => {
     "two values in one object": () =>
       printedPdf(swap("/Lang (en)>>", "/Lang (en)>> 5")),
     "brackets that do not pair": () => printedPdf(swap("null true]", "null>>")),
+    "a dictionary closed as a list": () =>
+      printedPdf(swap("/Lang (en)>>", "/Lang (en)]")),
+    "something between two objects": () =>
+      printedPdf(swap("/Lang (en)>>\nendobj\n", "/Lang (en)>>\nendobj\n\n")),
     "a string that does not end": () => printedPdf(swap("(en)", "(en")),
     "a word no PDF has": () => printedPdf(swap("null true", "null trve")),
     "a comment inside": () => printedPdf(swap("null true", "%null true")),
     "a stream longer than it says": () =>
       printedPdf(swap("(Printed words)", "(Printed more words)")),
     "a stream with two lengths": () =>
-      printedPdf(swap("<</Length", "<</Length 3\n/Length")),
+      printedPdf(swap(">> stream", "\n/Length 3>> stream")),
+    "a stream closed with another word": () =>
+      printedPdf(swap("\nendstream", "\nEndStream")),
     "something before the first object": () =>
       printedPdf({ head: "%PDF-1.4\n%\u00d3\n\n" }),
     "nothing to gain": () =>
