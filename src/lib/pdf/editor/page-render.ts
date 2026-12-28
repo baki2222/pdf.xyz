@@ -76,6 +76,13 @@ export interface EditorPdf {
     signal?: AbortSignal,
     /** A quarter turn ADDED to the page's own `/Rotate` (the editor's page list). */
     turn?: number,
+    /**
+     * The form fields (pdf.js's ids) that lie over the page as live controls,
+     * so that the page is drawn without the answers stored for them. Until
+     * 2026-12-28 those were in the picture under the controls: an answer was
+     * seen twice, and stayed after it was changed or cleared.
+     */
+    live?: readonly string[],
   ): Promise<HTMLCanvasElement | null>;
   /**
    * Page `index`'s text items as pdf.js reads them (what a viewer selects
@@ -154,6 +161,7 @@ export async function openEditorPdf(
     pixelRatio,
     signal,
     turn = 0,
+    live = [],
   ) => {
     if (destroyed || signal?.aborted) return null;
     let page;
@@ -184,7 +192,18 @@ export async function openEditorPdf(
         guard.drawPageNote(canvas, note);
         return canvas;
       }
-      running = page.render({ canvas, viewport, background: "#ffffff" });
+      for (const id of live)
+        doc.annotationStorage.setValue(id, { noView: true });
+      running = page.render({
+        canvas,
+        viewport,
+        background: "#ffffff",
+        // The storage is read in this mode only: the thumbnails, which have
+        // no controls over them, keep the answers.
+        ...(live.length > 0
+          ? { annotationMode: pdfjs.AnnotationMode.ENABLE_STORAGE }
+          : {}),
+      });
       await running.promise;
       if (signal?.aborted) {
         canvas.width = 0;

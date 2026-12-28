@@ -15,6 +15,7 @@ export function PageCanvas({
   turn = 0,
   scale,
   near,
+  live,
   onRendered,
 }: {
   doc: EditorPdf | null;
@@ -24,6 +25,8 @@ export function PageCanvas({
   turn?: number;
   scale: number;
   near: boolean;
+  /** The form fields drawn as controls over it (`EditorPdf.render`). */
+  live?: readonly string[];
   onRendered?: (index: number) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -42,14 +45,14 @@ export function PageCanvas({
       }
       return;
     }
-    const key = `${index}:${turn}:${scale}`;
+    const key = `${index}:${turn}:${scale}:${live ? "live" : ""}`;
     if (drawnAt.current === key) return;
     const controller = new AbortController();
     const delay = drawnAt.current === null ? 0 : 140;
     const timer = window.setTimeout(() => {
       const ratio = window.devicePixelRatio || 1;
       void doc
-        .render(index, scale, ratio, controller.signal, turn)
+        .render(index, scale, ratio, controller.signal, turn, live)
         .then((canvas) => {
           if (!canvas || controller.signal.aborted) return;
           canvas.style.width = "100%";
@@ -74,7 +77,7 @@ export function PageCanvas({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [doc, index, turn, scale, near, onRendered]);
+  }, [doc, index, turn, scale, near, live, onRendered]);
 
   return <div ref={host} className="absolute inset-0" data-page-raster="" />;
 }

@@ -85,6 +85,29 @@ describe("Edit PDF editor", () => {
     ).toBe("612x792");
   });
 
+  /**
+   * A press is two things: down and up. Down used to take the focus out of the
+   * open box, which closed it, moved the page and with it the button, and the
+   * up landed beside it: nothing was applied (2026-12-28, editing-6). The press
+   * itself, with the page moving, is in `e2e/editor-by-use.spec.ts`.
+   */
+  it("a press on Apply leaves the open box as it is until the click", async () => {
+    const container = await openInRunner(await letterPdf(0));
+    const apply = () =>
+      screen.getByRole("button", { name: /apply & download/i });
+    // Control: with nothing open the press is an ordinary one.
+    expect(fireEvent.mouseDown(apply())).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Text" }));
+    const sheet = container.querySelector<HTMLElement>(
+      '[data-editor-page="0"]',
+    )!;
+    fireEvent.pointerDown(sheet, { button: 0, clientX: 40, clientY: 60 });
+    const box = await screen.findByLabelText("Text box text");
+    fireEvent.change(box, { target: { value: "Paid today" } });
+    expect(fireEvent.mouseDown(apply())).toBe(false);
+    expect(screen.getByLabelText("Text box text")).toBe(box);
+  });
+
   it("wraps a long line inside its box instead of refusing it, and undo takes it away", async () => {
     const container = await openInRunner(await letterPdf(0));
     fireEvent.click(screen.getByRole("button", { name: "Text" }));

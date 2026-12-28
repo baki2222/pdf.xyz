@@ -110,8 +110,6 @@ const DEEP_CUT = "the right edge lost 395 pt in one run";
 
 const A4: [number, number] = [595.28, 841.89];
 const DEEP_RIGHT = 395;
-/** The runner's starting margin, left on the other three edges. */
-const START = 24;
 
 const cropDeepRight: VariantCase = {
   slug: "crop-pdf",
@@ -140,15 +138,16 @@ const cropDeepRight: VariantCase = {
   assert: async (buf) => {
     const doc = await loadPdf(buf);
     const box = doc.getPage(0).getCropBox();
-    expect(box.x, DEEP_CUT).toBeCloseTo(START, 3);
-    expect(box.width, DEEP_CUT).toBeCloseTo(A4[0] - DEEP_RIGHT - START, 3);
-    expect(box.height, DEEP_CUT).toBeCloseTo(A4[1] - 2 * START, 3);
+    // The other three edges are left alone (each lost 24 pt until 2026-12-28).
+    expect(box.x, DEEP_CUT).toBeCloseTo(0, 3);
+    expect(box.width, DEEP_CUT).toBeCloseTo(A4[0] - DEEP_RIGHT, 3);
+    expect(box.height, DEEP_CUT).toBeCloseTo(A4[1], 3);
   },
   // The cut the old 300 pt cap allowed in one run.
   control: async (ctx) =>
     Buffer.from(
       await cropPdf(new Uint8Array(ctx.data.input as Buffer), {
-        margins: { top: START, right: 300, bottom: START, left: START },
+        margins: { top: 0, right: 300, bottom: 0, left: 0 },
       }),
     ),
   rejectsBecause: [DEEP_CUT],

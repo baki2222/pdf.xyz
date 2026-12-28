@@ -483,6 +483,7 @@ async function applyTextAndRedactions(
           ...(e.paragraph ? {} : { str: e.original }),
         },
         text: e.text,
+        ...(e.line && !e.paragraph && { line: e.line }),
         ...(e.paragraph && {
           paragraph: {
             runs: e.paragraph.runs,

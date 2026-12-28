@@ -43,6 +43,8 @@ export type FileFieldType =
 export type FieldFill = string | boolean;
 
 export interface FileFieldWidget {
+  /** pdf.js's id for it (its reference), or absent for one written in place. */
+  id?: string;
   /** 0-based page of the SOURCE file. */
   source: number;
   /** The widget's box in content space. */
@@ -122,14 +124,23 @@ export function readFileFields(
       type = "radio";
       options = safe(() => field.getOptions(), []);
       value = safe(() => field.getSelected() ?? "", "");
-    } else if (field instanceof lib.PDFDropdown) {
-      type = "dropdown";
+    } else if (
+      field instanceof lib.PDFDropdown ||
+      field instanceof lib.PDFOptionList
+    ) {
+      type = field instanceof lib.PDFDropdown ? "dropdown" : "optionlist";
       options = safe(() => field.getOptions(), []);
-      value = safe(() => field.getSelected()[0] ?? "", "");
-    } else if (field instanceof lib.PDFOptionList) {
-      type = "optionlist";
-      options = safe(() => field.getOptions(), []);
-      value = safe(() => field.getSelected()[0] ?? "", "");
+      // A file may store a code for each option, beside its words.
+      const codes = safe(
+        () => field.acroField.getOptions().map((o) => o.value.decodeText()),
+        [],
+      );
+      const words = (s: string) =>
+        options.includes(s) ? s : (options[codes.indexOf(s)] ?? s);
+      value = safe(() => field.getSelected().map(words).join(", "), "");
+      // An answer of the visitor's own, or more than one: the control is the
+      // only place where it is seen, and shows nothing but its options.
+      if (value && !options.includes(value)) options = [value, ...options];
     } else if (field instanceof lib.PDFSignature) {
       type = "signature";
     }
@@ -145,6 +156,9 @@ export function readFileFields(
         (ref ? annotPage.get(refKey(ref)) : undefined);
       if (source === undefined) return;
       widgets.push({
+        ...(ref
+          ? { id: `${ref.objectNumber}R${ref.generationNumber || ""}` }
+          : {}),
         source,
         rect: { x0: r.x, y0: r.y, x1: r.x + r.width, y1: r.y + r.height },
         ...(type === "radio" && options[i] !== undefined

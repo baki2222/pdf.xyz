@@ -21,6 +21,7 @@ import {
 } from "@/lib/pdf/editor/text";
 import { markupOf, markupStroke } from "@/lib/pdf/editor/markup";
 import { STICKY_ICON, stickyPopupOrigin } from "@/lib/pdf/editor/sticky";
+import { writtenWidth } from "@/lib/pdf/editor/line-push";
 import type { TextKit } from "./measure";
 import { ParagraphWords, isParagraph } from "./paragraph-editor";
 
@@ -84,9 +85,8 @@ function Words({
 }
 
 /**
- * Edited page text: a white cover over the run as it was (the canvas still
- * shows the original until export removes it), and the new words on the
- * run's own baseline, size, colour and slant.
+ * Edited page text: the new words on the run's own baseline, size, colour and
+ * slant. The old ones are covered under every object (`LinesUnder`).
  */
 function EditedText({
   obj,
@@ -104,21 +104,19 @@ function EditedText({
         obj.text,
       )
     : CSS_FONT_STACK[obj.font];
-  const pad = Math.max(0.5, obj.size * 0.06);
+  // The file may have them in its own font, which is not the one drawn here:
+  // as wide as there, they end where the words after them begin.
+  const wide = writtenWidth(obj, obj.text, kit.faceWidth);
   return (
     <>
-      <rect
-        data-cover=""
-        x={obj.x - pad}
-        y={obj.y - pad}
-        width={obj.width + pad * 2}
-        height={obj.height + pad * 2}
-        fill="#ffffff"
-      />
       {!hideWords && obj.text.length > 0 && (
         <text
           x={obj.baseX}
           y={obj.baseY}
+          {...(wide > 0 && {
+            textLength: wide,
+            lengthAdjust: "spacingAndGlyphs",
+          })}
           transform={
             Math.abs(obj.angle) > 0.01
               ? `rotate(${obj.angle} ${obj.baseX} ${obj.baseY})`

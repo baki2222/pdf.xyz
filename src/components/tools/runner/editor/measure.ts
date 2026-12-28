@@ -19,6 +19,7 @@ import {
   type Measure,
   type TextLayout,
 } from "@/lib/pdf/editor/text";
+import type { FaceWidth } from "@/lib/pdf/editor/line-push";
 import type { HandwritingStyle } from "@/lib/pdf/offered-kinds";
 import { handwritingFor } from "@/lib/pdf/handwriting";
 import {
@@ -62,9 +63,11 @@ export interface TextKit {
   requestFace(style: HandwritingStyle): void;
   /** Text height for `objectBounds`. */
   height(obj: TextBoxObject | NoteObject): number;
+  /** How wide `text` is in a face, or in the Noto face that has its letters. */
+  faceWidth: FaceWidth;
   /**
    * Every standard face's widths, for where letters fall inside a run of
-   * the PDF's own text (`runOffsets` in `markup.ts` picks the nearest).
+   * the PDF's own text (`runOffsets` in `markup-select.ts` picks the nearest).
    */
   metrics: readonly Measure[];
   version: number;
@@ -194,6 +197,14 @@ export function useTextKit(): TextKit | null {
         needsUnicodeFace(text) && !packOf.current.has(text)
           ? undefined
           : (refused.current.get(text) ?? null),
+      faceWidth: (face, text, size) => {
+        if (!needsUnicodeFace(text)) return standard(face)(text, size);
+        const family = unicodeFamily(text);
+        return measureCanvas(family ? `"${family}"` : CSS_FONT_STACK.helvetica)(
+          text,
+          size,
+        );
+      },
       metrics: STANDARD_FACES.map((face) => standard(face)),
       layout,
       height: (obj) => layout(obj).height,

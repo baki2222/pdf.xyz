@@ -214,6 +214,51 @@ export interface RetypedParagraph {
   opacity: number;
 }
 
+/** The size and spacing a run is written in, points along its baseline. */
+export interface TextSetting {
+  /** The size a face that stands in for its own is set at. */
+  size: number;
+  /** Added after each letter, and after each space besides. */
+  letter: number;
+  word: number;
+  /** How far a space goes, all told. */
+  space: number;
+  /** How far each of `ownChars` goes, all told. */
+  widths: number[];
+}
+
+/** A run of the page that stands after an edited one on its line. */
+export interface LineMate extends RunGeometryData {
+  str: string;
+  /** Where its letters begin and end, from where the edited run begins. */
+  from: number;
+  to: number;
+  size: number;
+  font: EditorFont;
+  bold: boolean;
+  italic: boolean;
+  color: string;
+  opacity: number;
+}
+
+/**
+ * The line an edited run is on, as the page has it (`line-push.ts`): points
+ * along the baseline from where the run begins.
+ */
+export interface RestOfLine {
+  /** Where the letters of the run begin and end. */
+  own: [number, number];
+  /** Where new words are drawn from. */
+  first: number;
+  /** The words after it that can be moved along. */
+  after: LineMate[];
+  /** How far they can go, and how far the page does. */
+  room: number;
+  edge: number;
+  /** Other words end the room, and not the page. */
+  words: boolean;
+}
+
 export interface TextEditObject extends Base, Boxed {
   kind: "textedit";
   run: RunGeometryData;
@@ -234,6 +279,10 @@ export interface TextEditObject extends Base, Boxed {
   paragraph?: RetypedParagraph;
   /** Characters the run's own font can write back. */
   ownChars: string;
+  /** How wide what is written will be. Null for a run nothing is known of. */
+  setting?: TextSetting | null;
+  /** The rest of its line. A paragraph has none. */
+  line?: RestOfLine;
   /** The run's own font, by name. */
   fontName: string;
   /** Baseline start, viewer points. */

@@ -1156,6 +1156,8 @@ describe("edit-pdf: the text nobody edited is kept exactly", () => {
   // page text, so the property is narrower and the copy says so: what you
   // did NOT edit is kept (`editor/content-edit.test.ts` holds the edited
   // half: the old words are removed, untouched operators byte-identical).
+  // Since 2026-12-28 a line that is made longer moves its last words along
+  // (`editor/line-push.test.ts`), so "exactly" went and the copy names that.
   it("the original content stream survives an edit byte for byte", async () => {
     const doc = await PDFDocument.create();
     const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -1182,7 +1184,7 @@ describe("edit-pdf: the text nobody edited is kept exactly", () => {
     );
     expect(after[0]!.some((d) => d.text === "Original line")).toBe(true);
     expect(pageTexts(tool("edit-pdf")).join(" ")).toMatch(
-      /Text you did not edit is kept exactly as it was/,
+      /Text you did not edit is kept as it was, except that a line you make longer moves its last words along/,
     );
   });
 });

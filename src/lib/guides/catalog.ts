@@ -1841,7 +1841,7 @@ export const guides: Guide[] = [
         id: "what-it-changes",
         heading: "What Edit PDF changes, and what it leaves alone",
         body: [
-          "Edit PDF adds, and with Edit text it retypes the PDF's own text, by the line or by the paragraph: what you retype is removed from the page and written anew, and everything you did not touch stays exactly where it is. A retyped paragraph wraps inside its own width; the text below it does not move. The pages are kept, not redrawn, so the original text stays selectable just as it was.",
+          "Edit PDF adds, and with Edit text it retypes the PDF's own text, by the line or by the paragraph: what you retype is removed from the page and written anew, and the rest of the page stays where it is. Only the words that come after a longer one on the same line move along. A retyped paragraph wraps inside its own width; the text below it does not move. The pages are kept, not redrawn, so the original text stays selectable just as it was.",
           "When you apply your edits, text, pictures, shapes and marks are written into the page itself. In the downloaded file they are part of the page, not a comment or a separate object that someone can move or delete in their PDF viewer. Links and form fields are the exception: they are saved as real links and fillable fields, so a reader can click and fill them.",
           "Highlights, drawings, notes, shapes and lines can be the exception too: choose Save markups as comments beside Apply & download, and each is saved as a standard PDF annotation that other PDF apps list as a comment and let you select, edit or delete. Whiteout and redaction are always written into the page, because a cover saved as a comment could simply be deleted.",
           "The page list beside the pages turns, inserts, deletes and reorders pages; everything placed on a page moves with it. Pages you do not change there keep their order, size and rotation.",
@@ -1901,7 +1901,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-12-27",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-create-a-fillable-pdf-form",
@@ -3152,7 +3152,8 @@ export const guides: Guide[] = [
         id: "what-edit-text-changes",
         heading: "What Edit text changes in the file",
         body: [
-          "Edit text works on the text the PDF really contains. When you apply, the line or paragraph you retyped is taken out of the page's content and your words are drawn where it began, so a search or a copy of the saved file finds the new words, not the old ones. Text you did not touch stays as it was, and stays selectable.",
+          "Edit text works on the text the PDF really contains. When you apply, the line or paragraph you retyped is taken out of the page's content and your words are drawn where it began, so a search or a copy of the saved file finds the new words, not the old ones. Text you did not touch stays selectable.",
+          "Words that are longer than the old ones move the rest of their line along, on the page you see and in the saved file. The next column of a table stays where it is. When the line has no room, nothing moves, and the editor tells you that your words run over the ones after them, so you can shorten them before you apply. An underline that the file draws as a line of its own does not move with the words over it.",
           "Your words are set in the text's own font when that font can write every character you typed. When it cannot, the closest standard font is used instead, or a Noto font for other alphabets, and the editor tells you which one while you type, so changed text can look slightly different from its neighbours.",
           "A retyped line stays one line, so keep it close to the length of what it replaces, or retype the paragraph instead.",
         ],
@@ -3173,6 +3174,7 @@ export const guides: Guide[] = [
         body: [
           "Find & replace searches the words of every page as they currently read, so an edit you have already made is searched as edited. Match case narrows the search to the exact capitalisation, and the arrows step to the previous or next match.",
           "Replace changes the match you are on; Replace all changes every match. Either is a normal Edit text edit, so the old words are removed from the file when you apply, and each Replace, or one Replace all, is a single step that Undo takes back.",
+          "A longer replacement moves the rest of its line along. If some lines have no room for it, a note above Apply & download counts them and takes you to each one.",
         ],
       },
       {
@@ -3212,7 +3214,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-12-27",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-add-a-watermark-to-a-pdf",
@@ -5944,7 +5946,7 @@ export const guides: Guide[] = [
       `Open the ${nameOf("annotate-pdf")} tool.`,
       "Drop your PDF on the panel that says “Drop your PDF here, or browse”, or click it to choose the file. Its pages appear in a scrolling view, with Highlight already selected in the toolbar.",
       "Press on the first word you want to mark and drag to the last. A single click on a word marks that word; on a scanned page, the drag draws a box, and a click drops a short bar you can stretch afterwards.",
-      `To change the colour, use Colour in the panel beside the page; Opacity starts at ${HIGHLIGHT_OPACITY_PCT}%. With nothing selected, these set the next highlight; to change one already on the page, choose Select, click it, and the panel sets that one. With Select you can also drag a highlight to move it, or drag a handle to resize it.`,
+      `To change the colour, use Colour in the panel beside the page; Opacity starts at ${HIGHLIGHT_OPACITY_PCT}%. With nothing selected, these set the next highlight; to change one already on the page, click it, and the panel sets that one. Highlight stays chosen after each mark, so you can go on to the next words; Select or the Esc key ends it. On a phone, slide your finger along the words to mark them; up or down scrolls the page. With Select you can also drag a highlight to move it, or drag a handle to resize it.`,
       "Under “Highlights, drawings, notes and shapes”, beside Apply & download, keep Flatten into the page, or choose to save markups as comments instead.",
       `Press Apply & download. The copy downloads at once, named after your file: report.pdf becomes ${ANNOTATED_EXAMPLE_OUT}. Under Annotated PDF ready, Download annotated PDF saves it again.`,
     ],
@@ -5954,7 +5956,7 @@ export const guides: Guide[] = [
         heading: "Flattened into the page, or saved as comments",
         body: [
           "Flatten into the page, the choice selected to start, draws each highlight into the page itself, with its colour multiplied over the words so they stay readable. It shows in every viewer and printout, the original text stays selectable, and nothing becomes an image. The cost is that it cannot be taken out later except with an editor that changes page content, so keep the original if you may want an unmarked copy.",
-          "Saving markups as comments writes each highlight as a standard PDF highlight annotation instead. A highlight made by selecting text keeps exactly the lines you selected. A box drawn by dragging from a spot with no text is saved as the whole area you drew, just as the page showed it, including any space beside or between the lines and any chart or picture inside it. Where the box lies over lines of text, it is split into one piece per line, so other PDF apps can tell which words it marks. Over a picture of text, such as a scanned page, the whole highlight stays the box you drew. Other PDF apps list it as a comment and let you select, edit or delete it; there are no reply threads here.",
+          "Saving markups as comments writes each highlight as a standard PDF highlight annotation instead. A highlight made by selecting text keeps exactly the lines you selected. A box drawn by dragging where no text is level with your pointer is saved as the whole area you drew, just as the page showed it, including any space beside or between the lines and any chart or picture inside it. Where the box lies over lines of text, it is split into one piece per line, so other PDF apps can tell which words it marks. Over a picture of text, such as a scanned page, the whole highlight stays the box you drew. Other PDF apps list it as a comment and let you select, edit or delete it; there are no reply threads here.",
         ],
       },
       {
@@ -6006,7 +6008,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-29",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-chat-with-a-pdf",

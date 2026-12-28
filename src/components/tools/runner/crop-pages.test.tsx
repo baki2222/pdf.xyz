@@ -285,7 +285,8 @@ describe("Crop PDF · a page with its own margins", () => {
     fireEvent.change(screen.getByLabelText("Left in pt"), {
       target: { value: "40" },
     });
-    expect(await cropAndReadLeft()).toEqual([START, START, 40]);
+    // Per side starts at 0 since 2026-12-28; until then this was START.
+    expect(await cropAndReadLeft()).toEqual([0, 0, 40]);
   }, 20_000);
 
   it("unticking puts the page back on the shared margins (positive control)", async () => {
@@ -326,12 +327,12 @@ describe("Crop PDF · own margins through a switch to Uniform", () => {
     fireEvent.change(screen.getByLabelText("Top in pt"), {
       target: { value: "250" },
     });
-    // The handles are on page 1's own box, not the shared 24.
+    // The handles are on page 1's own box, not the shared one.
     await waitFor(
       () => expect(handle("Top")).toHaveAttribute("aria-valuenow", "250"),
       { timeout: WAIT_MS },
     );
-    expect(handle("Left")).toHaveAttribute("aria-valuenow", String(START));
+    expect(handle("Left")).toHaveAttribute("aria-valuenow", "0");
     const run = screen.getByRole("button", { name: /^crop pdf$/i });
     expect(run).not.toHaveAttribute("aria-disabled", "true");
 
