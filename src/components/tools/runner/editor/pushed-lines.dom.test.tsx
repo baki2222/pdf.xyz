@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LineMate, TextEditObject } from "@/lib/pdf/editor/model";
 import { INITIAL_STATE, type EditorState } from "./editor-state";
 import type { TextKit } from "./measure";
+import { ObjectShape } from "./object-svg";
 import {
   commonColour,
   LinesUnder,
@@ -132,6 +133,26 @@ describe("the rest of an edited line, on screen", () => {
       "rgb(25, 51, 128)",
     );
     expect(commonColour([])).toBe("#ffffff");
+  });
+
+  it("the new words are as wide as the file has them, in a look-alike font too", () => {
+    // Narrow letters of the file's own font, drawn in a wide Noto font, ran
+    // over the words that had been moved out of their way.
+    const own = {
+      ...edit("Lane"),
+      ownChars: "Lane",
+      setting: { ...edit("").setting!, widths: [2, 3, 2, 3] },
+    };
+    const drawn = (obj: TextEditObject) =>
+      render(
+        <svg>
+          <ObjectShape obj={obj} kit={kit} />
+        </svg>,
+      ).container.querySelector("text")!;
+    expect(drawn(own).getAttribute("textLength")).toBe("10");
+    expect(drawn({ ...own, setting: null }).hasAttribute("textLength")).toBe(
+      false,
+    );
   });
 
   it("moves while it is being typed", () => {

@@ -108,8 +108,12 @@ import {
   type RunStyle,
   type TextRun,
 } from "@/lib/pdf/editor/runs";
-import { restOfLine } from "@/lib/pdf/editor/line-push";
-import { CSS_FONT_STACK, needsUnicodeFace } from "@/lib/pdf/editor/text";
+import { restOfLine, writtenWidth } from "@/lib/pdf/editor/line-push";
+import {
+  CSS_FONT_STACK,
+  needsUnicodeFace,
+  standardFontKey,
+} from "@/lib/pdf/editor/text";
 import {
   isVisibleMark,
   quadsBounds,
@@ -4038,6 +4042,15 @@ function RunEditor({
       )
     : CSS_FONT_STACK[obj.font];
   const note = textEditNote(obj, text, kit.refusal(text));
+  // As wide as the file has them (`EditedText`), so that they end where the
+  // words after them begin.
+  const face = standardFontKey(obj.font, obj.bold, obj.italic);
+  const spacing =
+    obj.setting && text
+      ? (writtenWidth(obj, text, kit.faceWidth) -
+          kit.faceWidth(face, text, obj.size)) /
+        [...text].length
+      : 0;
   const ascent = obj.size * 0.95;
   const lineBox = obj.size * 1.2;
   const width = Math.max(obj.width, text.length * obj.size * 0.62) + obj.size;
@@ -4094,6 +4107,7 @@ function RunEditor({
           fontStyle: !unicode && obj.italic ? "italic" : "normal",
           color: obj.color,
           fontKerning: "none",
+          letterSpacing: spacing * scale,
         }}
       />
     </div>

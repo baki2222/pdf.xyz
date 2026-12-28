@@ -21,6 +21,7 @@ import {
 } from "@/lib/pdf/editor/text";
 import { markupOf, markupStroke } from "@/lib/pdf/editor/markup";
 import { STICKY_ICON, stickyPopupOrigin } from "@/lib/pdf/editor/sticky";
+import { writtenWidth } from "@/lib/pdf/editor/line-push";
 import type { TextKit } from "./measure";
 import { ParagraphWords, isParagraph } from "./paragraph-editor";
 
@@ -103,12 +104,19 @@ function EditedText({
         obj.text,
       )
     : CSS_FONT_STACK[obj.font];
+  // The file may have them in its own font, which is not the one drawn here:
+  // as wide as there, they end where the words after them begin.
+  const wide = writtenWidth(obj, obj.text, kit.faceWidth);
   return (
     <>
       {!hideWords && obj.text.length > 0 && (
         <text
           x={obj.baseX}
           y={obj.baseY}
+          {...(wide > 0 && {
+            textLength: wide,
+            lengthAdjust: "spacingAndGlyphs",
+          })}
           transform={
             Math.abs(obj.angle) > 0.01
               ? `rotate(${obj.angle} ${obj.baseX} ${obj.baseY})`
