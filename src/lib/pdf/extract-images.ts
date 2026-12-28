@@ -66,6 +66,7 @@ import type {
 } from "./extract-images-decode";
 import { nameText } from "./pdf-names";
 import { MAX_DECODED_PIXELS } from "./pixel-ceiling";
+import { loadPageTree } from "./load-page-tree";
 
 /** Image container we can emit — an original JPEG or a losslessly-wrapped PNG. */
 export type ExtractedImageFormat = "jpg" | "png";
@@ -197,7 +198,7 @@ export async function extractPdfImages(
   { assets }: { assets?: PdfjsAssets } = {},
 ): Promise<ExtractImagesResult> {
   // `./page-tree`, requested WITH the parse, not after it: chained awaits made each lazy chunk a round trip of its own (pre-hydration-upload e2e, 2026-11-08).
-  const tree = import("./page-tree");
+  const tree = loadPageTree();
   tree.catch(() => {});
   let doc: PDFDocument;
   try {

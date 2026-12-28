@@ -378,7 +378,10 @@ export function FileHeader({
               () => {},
             )
           }
-          className="text-accent -my-3 h-11 text-xs font-medium underline underline-offset-2"
+          className="text-accent h-11 text-xs font-medium underline underline-offset-2"
+          // A finger's height without a taller strip; a class for it would be
+          // in every page's stylesheet.
+          style={{ marginBlock: "-0.75rem" }}
         >
           Change file
         </button>

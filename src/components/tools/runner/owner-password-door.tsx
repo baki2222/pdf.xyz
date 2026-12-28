@@ -1,10 +1,9 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useState, type ReactNode } from "react";
 import type { OwnerPasswordTool } from "@/lib/pdf/owner-password-copy";
 import type { LoadedPdf, SinglePdfError } from "./use-single-pdf";
-import { lazyPart } from "../lazy-part";
+import { OwnedPdf, OwnerPdfRefusal } from "./owner-password-parts";
 
 /**
  * The owner-password field for a single-file runner whose output is a new
@@ -20,14 +19,6 @@ import { lazyPart } from "../lazy-part";
  * The field, its refusal and the note on the opened file load only once an
  * encrypted file has been refused (`./owner-password-pdf`).
  */
-const OwnerPdfRefusal = dynamic(
-  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnerPdfRefusal)),
-  { loading: () => null },
-);
-const OwnedPdf = dynamic(
-  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnedPdf)),
-  { loading: () => null },
-);
 
 export function OwnerPasswordDoor({
   tool,

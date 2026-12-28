@@ -1132,7 +1132,9 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
                 </label>
                 <p
                   data-viewer-print-note=""
-                  className="min-w-0 flex-1 max-sm:basis-full"
+                  className="min-w-0"
+                  // On a phone a line of its own, else beside the box.
+                  style={{ flex: "1 1 16rem" }}
                 >
                   {printNote ?? VIEWER_PRINT_WAITING}
                 </p>

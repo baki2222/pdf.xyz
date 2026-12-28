@@ -15,6 +15,7 @@ import type {
   Rotation,
   SplitPart,
 } from "./types";
+import { loadPageTree } from "./load-page-tree";
 
 export * from "./engine-errors";
 export { normalizeAngle } from "./rotation";
@@ -75,7 +76,7 @@ export async function loadPdf(bytes: Uint8Array): Promise<PDFDocument> {
   // `security/document` is the xref reader `./xref-duplicates` uses.
   const guards = Promise.all([
     import("./xref-duplicates"),
-    import("./page-tree"),
+    loadPageTree(),
     import("./security/document"),
   ]);
   guards.catch(() => {}); // a load that fails never awaits it

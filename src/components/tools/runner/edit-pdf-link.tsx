@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { isPlainClick } from "@/lib/intent/links";
+import { loadLaunch } from "@/lib/intent/load-launch";
 
 const HREF = "/tools/edit-pdf";
 
@@ -39,7 +40,7 @@ export function EditPdfLink({
         if (going) return;
         setGoing(true);
         try {
-          const { launchWithFiles } = await import("@/lib/intent/launch");
+          const { launchWithFiles } = await loadLaunch();
           const result = await launchWithFiles({
             toolSlug: "edit-pdf",
             files: [file],

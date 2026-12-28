@@ -8,6 +8,7 @@ import {
   handoffCapabilityFor,
 } from "@/lib/handoff/capability";
 import { hintFor } from "@/lib/intent/hints";
+import { loadLaunch } from "@/lib/intent/load-launch";
 import { confirmLeave } from "@/lib/intent/unsaved";
 import type { PdfProbe } from "@/lib/pdf/probe-result";
 import { whereFor } from "@/lib/pdf/remedies";
@@ -64,7 +65,7 @@ export function PreflightHint({
     : whereFor(getToolEntry(hint.toolSlug)?.processing ?? "client");
 
   const open = async () => {
-    const { launchWithFiles } = await import("@/lib/intent/launch");
+    const { launchWithFiles } = await loadLaunch();
     const result = await launchWithFiles({
       toolSlug: hint.toolSlug,
       files: [file],

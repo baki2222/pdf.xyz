@@ -13,8 +13,10 @@ import { NO_PICTURES, PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
  * Everything is in points from the bottom-left corner of the page as a
  * reader sees it (`readExistingFields`).
  *
- * Fetched when a form is open, never before.
+ * Fetched when a form is open, never before. The row names come with it: asked for
+ * apart, they were a second file in every page's list.
  */
+export { rowLabels } from "./field-labels";
 
 export interface FieldPlaces {
   /** Each page's size as it is shown. */

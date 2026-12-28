@@ -2,7 +2,6 @@
 
 import { RunReason } from "@/components/tools/runner/run-reason";
 import { useMemo, useRef, useState } from "react";
-import dynamic from "next/dynamic";
 import { Download, FileOutput, MousePointerClick, Trash2 } from "lucide-react";
 import { deletePages, extractPages } from "@/lib/pdf/engine";
 import { parsePageList } from "@/lib/pdf/ranges";
@@ -36,7 +35,7 @@ import { LazyPageZoomDialog, ZoomButton } from "./page-zoom-lazy";
 import { FileHeader, SinglePdfRunner } from "./single-pdf-runner";
 import { usePdfThumbnails } from "./use-pdf-thumbnails";
 import type { LoadedPdf } from "./use-single-pdf";
-import { lazyPart } from "../lazy-part";
+import { OwnedPdf, OwnerPdfRefusal } from "./owner-password-parts";
 
 type Mode = "extract" | "delete";
 
@@ -99,20 +98,6 @@ export const PAGE_SELECT_TOOLS = {
   extract: { slug: "extract-pages", name: "Extract Pages" },
   delete: { slug: "remove-pages", name: "Delete Pages" },
 } as const satisfies Record<Mode, { slug: string; name: string }>;
-
-/**
- * The owner-password field, its refusal and the opened file's note
- * (`./owner-password-pdf`, over `./owner-password`), fetched only when an
- * encrypted file has been refused, or the field opened one.
- */
-const OwnerPdfRefusal = dynamic(
-  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnerPdfRefusal)),
-  { loading: () => null },
-);
-const OwnedPdf = dynamic(
-  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnedPdf)),
-  { loading: () => null },
-);
 
 /**
  * An encrypted PDF is refused as it opens; under the refusal, the

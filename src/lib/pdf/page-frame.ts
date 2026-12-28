@@ -1,6 +1,7 @@
 import type { PDFPage } from "pdf-lib";
 import { viewerRotation } from "./rotation";
 import { loadPdfLib } from "./pdf-lib";
+import { loadPageTree } from "./load-page-tree";
 
 /**
  * The page AS A READER SEES IT, and the mapping from that frame back into the
@@ -323,7 +324,7 @@ export async function readPdfFrames(
 ): Promise<PdfFrames | null> {
   try {
     // `./page-tree`, requested WITH the parse, not after it: chained awaits made each lazy chunk a round trip of its own (pre-hydration-upload e2e, 2026-11-08).
-    const tree = import("./page-tree");
+    const tree = loadPageTree();
     tree.catch(() => {});
     const lib = await loadPdfLib();
     const doc = await lib.PDFDocument.load(bytes, {

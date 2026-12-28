@@ -22,10 +22,8 @@ export function useFieldPlaces(
   useEffect(() => {
     const gone = new AbortController();
     void (async () => {
-      const [{ readFieldPlaces }, { rowLabels }] = await Promise.all([
-        import("@/lib/pdf/field-places"),
-        import("@/lib/pdf/field-labels"),
-      ]);
+      const { readFieldPlaces, rowLabels } =
+        await import("@/lib/pdf/field-places");
       const named = new Set(fields.filter((f) => f.label).map((f) => f.name));
       const places = await readFieldPlaces(bytes, { named });
       if (gone.signal.aborted) return;

@@ -92,7 +92,7 @@ function FormInspector({
     let cancelled = false;
     // The class-heavy inspector (and pdf-lib under it) loads at file time,
     // not page time — this effect only runs once a file exists.
-    Promise.all([import("@/lib/pdf/forms"), import("@/lib/pdf/field-labels")])
+    Promise.all([import("@/lib/pdf/forms"), import("@/lib/pdf/field-places")])
       .then(async ([{ inspectFormFields }, { rowLabels }]) => {
         const inspection = await inspectFormFields(pdf.bytes);
         const names = rowLabels(inspection.fields, {});

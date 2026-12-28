@@ -1,5 +1,6 @@
 import type { PDFDict, PDFDocument, PDFPage } from "pdf-lib";
 import { isFormStream, isImageStream } from "./image-stream";
+import { loadPageTree } from "./load-page-tree";
 import { pageCountFromDoc } from "./page-count";
 import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
 import type { PageContent, PdfProbe } from "./probe-result";
@@ -76,7 +77,7 @@ export async function probePdf(
   }
   if (bytes.byteLength === 0) return { read: "unreadable", ...NOTHING };
   // `./page-tree`, requested WITH the parse, not after it: chained awaits made each lazy chunk a round trip of its own (pre-hydration-upload e2e, 2026-11-08).
-  const treeModule = import("./page-tree").catch(() => null);
+  const treeModule = loadPageTree().catch(() => null);
   // `./form-tree` likewise: the field count reads pdf-lib's form API, which
   // walks the field tree by recursion, so a 30-level diamond hung the tab
   // and a 22-level one was counted as 4,194,304 fields.

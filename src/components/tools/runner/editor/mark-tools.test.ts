@@ -73,7 +73,7 @@ describe("the markup tools", () => {
 
   it("a finger up or down the page scrolls it with these on, and draws with the others", () => {
     for (const tool of TEXT_MARKUP_TOOLS.keys())
-      expect(touchOf(tool)).toBe("touch-pan-y");
+      expect(touchOf(tool)).toBe("[touch-action:pan-y]");
     for (const tool of ["ink", "rect", "redact"] as Tool[])
       expect(touchOf(tool)).toBe("touch-none");
   });

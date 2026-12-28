@@ -422,7 +422,7 @@ describe("encryption claims on tool pages match the runner's reader", () => {
 // 2026-11-17 moved their part of the field out of their first load), and
 // `./owner-password-door` the wiring four of them share (2026-12-28).
 const OFFERS_FIELD =
-  /["']\.\/(?:owner-password|owner-password-pdf|owner-password-door|grayscale-password)["']/;
+  /["']\.\/(?:owner-password|owner-password-pdf|owner-password-parts|owner-password-door|grayscale-password)["']/;
 
 function refusesRestricted(slug: string): boolean {
   const meets = restrictedFileMeets(slug);
