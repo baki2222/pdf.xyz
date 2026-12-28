@@ -84,6 +84,13 @@ export const WATERMARK_INSET = (1 - WATERMARK_FIT) / 2;
  */
 export const TILE_FIT = 0.5;
 
+/**
+ * The text size both runners start at when Tile is ticked, in points: rows of
+ * CONFIDENTIAL on A4, where the single mark's 60 leaves a copy or two. The
+ * engine's own default is unchanged.
+ */
+export const TILE_FONT_SIZE = 28;
+
 /** How close tiled copies sit (audit watermark-pdf#4). */
 export type WatermarkTileSpacing = "tight" | "normal" | "loose";
 
