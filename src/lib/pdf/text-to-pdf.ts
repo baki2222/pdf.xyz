@@ -1,8 +1,9 @@
-import type { PDFDocument, PDFFont, rgb as RgbFn } from "pdf-lib";
+import type { PDFDocument, rgb as RgbFn } from "pdf-lib";
 import { loadPdfLib } from "./pdf-lib";
 import { outputName } from "./files";
 import { PdfEngineError } from "./engine";
 import { embedDrawingFont } from "./unicode-font";
+import { allWinAnsi } from "./winansi";
 import {
   DEFAULT_TEXT_PAGE_OPTIONS,
   TEXT_TAB_STOP,
@@ -12,7 +13,13 @@ import {
 } from "./text-page-options";
 import { stripControls } from "@/lib/text/decode-text-file";
 import { MAX_TEXT_PAGES, TOO_MANY_TEXT_PAGES } from "./text-page-ceiling";
-import { wrapTextLine } from "./text-wrap";
+import { loadRunFaces } from "./load-run-faces";
+import {
+  drawTextIn,
+  wrapTextLine,
+  type MeasuringFont,
+  type TextFont,
+} from "./text-wrap";
 
 const PRODUCER = "pdf.xyz";
 // The page the tool page states, from one table (./text-page-options): the
@@ -33,6 +40,8 @@ export interface TextToPdfOptions extends Partial<TextPageOptions> {
    * the PDF's Title property still carries it (audit text-to-pdf#6).
    */
   showTitle?: boolean;
+  /** Told what the PDF could not show as typed, for the result to say. */
+  onNote?: (sentence: string) => void;
 }
 
 export interface TextLayoutPage {
@@ -123,7 +132,7 @@ export function printablePlainText(text: string): {
  */
 export function layoutPlainText(
   text: string,
-  font: PDFFont,
+  font: MeasuringFont,
   geometry: Pick<
     TextPageGeometry,
     "maxWidth" | "linesPerPage" | "fontSize"
@@ -212,12 +221,16 @@ async function textSectionsToPdf(
   });
   const laid: {
     title: string;
-    font: PDFFont;
-    bold: PDFFont | null;
+    font: TextFont;
+    bold: TextFont | null;
     layout: TextLayout;
   }[] = [];
   let pageTotal = 0;
   const showTitle = options.showTitle ?? true;
+  // What a box stands for, over every section: it stands there once a page
+  // for a heading, and is counted once.
+  const undrawn = new Map<string, number>();
+  let runFaces: typeof import("./run-faces") | null = null;
   for (const section of sections) {
     // Pasted and typed text is cleaned here, not only a loaded file: an ESC
     // colour code or a bell reached the font check, which refused the
@@ -233,17 +246,31 @@ async function textSectionsToPdf(
     // of the refusal it used to get, and the layout below measures with THAT
     // font — wrapping non-Latin text against Courier's metrics would have put
     // every line break in the wrong place.
-    const font = await embedDrawingFont(
-      doc,
-      showTitle
-        ? [text.split(FORM_FEED).join(" "), title]
-        : [text.split(FORM_FEED).join(" ")],
-      "mono",
-    );
+    //
+    // Since 2026-12-28 a character no face has leaves a box instead of
+    // stopping the file, and a text no single face draws is drawn in several.
+    const body = [text.split(FORM_FEED).join(" ")];
+    if (showTitle) body.push(title);
+    let font: TextFont;
     // No heading drawn, no heading font: nothing embedded for it.
-    const bold = showTitle
-      ? await embedDrawingFont(doc, [title], "sans-bold")
-      : null;
+    let bold: TextFont | null = null;
+    if (allWinAnsi(body)) {
+      font = await embedDrawingFont(doc, body, "mono");
+      if (showTitle) bold = await embedDrawingFont(doc, [title], "sans-bold");
+    } else {
+      runFaces ??= await loadRunFaces();
+      const [mono, heading] = await runFaces.embedRunFonts(
+        doc,
+        [
+          { face: "mono", texts: body },
+          // The body's texts hold the heading too, and count it.
+          { face: "sans-bold", texts: showTitle ? [title] : [], count: false },
+        ],
+        undrawn,
+      );
+      font = mono!;
+      if (showTitle) bold = heading!;
+    }
     const layout = layoutPlainText(text, font, g);
     pageTotal += layout.pages.length;
     // One document, one ceiling: joined files cannot pass it together.
@@ -251,6 +278,9 @@ async function textSectionsToPdf(
       throw new PdfEngineError(TOO_MANY_TEXT_PAGES);
     laid.push({ title, font, bold, layout });
   }
+
+  const note = runFaces?.undrawnNote(undrawn);
+  if (note) options.onNote?.(note);
 
   // A single text keeps its own name as the Title, as it always has.
   const docTitle =
@@ -291,8 +321,8 @@ function drawTextPage(
     counter,
   }: {
     title: string;
-    font: PDFFont;
-    bold: PDFFont | null;
+    font: TextFont;
+    bold: TextFont | null;
     lines: readonly string[];
     counter: string;
   },
@@ -300,7 +330,7 @@ function drawTextPage(
   {
     const page = doc.addPage([g.width, g.height]);
     if (bold)
-      page.drawText(title, {
+      drawTextIn(page, title, {
         x: g.margin,
         // 34 pt from the top on the Normal and Wide margins, as it always was;
         // closer to the edge on Narrow so it stays clear of the first line.
@@ -310,7 +340,7 @@ function drawTextPage(
         color: rgb(0.35, 0.38, 0.45),
         maxWidth: g.maxWidth,
       });
-    page.drawText(counter, {
+    drawTextIn(page, counter, {
       x: g.width - g.margin - 32,
       y: Math.min(28, g.margin - 14),
       size: 8,
@@ -320,7 +350,7 @@ function drawTextPage(
 
     let y = g.height - g.margin;
     for (const line of lines) {
-      page.drawText(line || " ", {
+      drawTextIn(page, line || " ", {
         x: g.margin,
         y,
         size: g.fontSize,

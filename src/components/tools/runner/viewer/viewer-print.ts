@@ -3,7 +3,7 @@ import type { PrintPlan } from "@/lib/pdf/viewer-geometry";
 
 /**
  * Print, the only way a browser can print a PDF it drew itself: each page
- * of `plan` (`printPlan`: from page 1, at VIEWER_PRINT_DPI, within the page
+ * of `plan` (`printPlan`: one part, at VIEWER_PRINT_DPI, within the page
  * and pixel caps it states) is drawn to an image, the images are put in a
  * container that is the only thing the print stylesheet shows, and the
  * browser's print dialog opens on them. Every image is DECODED before the

@@ -1031,6 +1031,8 @@ const PNG_SHOT_FIT_PAGE_IN = inchesOf(
   imagePageLayout(PNG_SHOT_W, PNG_SHOT_H, {
     ...DEFAULT_IMAGE_PAGE_OPTIONS,
     pageSize: "fit",
+    // What the tool shows there until a margin is chosen (2026-12-28).
+    margin: "none",
   }).pageWidth,
 );
 const PNG_MAX_PAGE_IN = MAX_PAGE_SIDE_PT / PT_PER_INCH;
@@ -1597,7 +1599,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-08",
+    updated: "2026-12-28",
   },
   {
     // ONE guide for the intent, from two lanes: L07 wrote this slug for the
@@ -2611,7 +2613,7 @@ export const guides: Guide[] = [
         id: "the-page",
         heading: "What the PDF looks like",
         body: [
-          `${MARKDOWN_PAGE_FACT} There is no page-size or margin setting.`,
+          `${MARKDOWN_PAGE_FACT} The margins and fonts cannot be changed.`,
           `Sources can be up to ${MAX_SOURCE_MB} MB. For plain notes without any Markdown, Text to PDF paginates the text as it is; to go the other way, PDF to Markdown turns a PDF's selectable text back into Markdown.`,
         ],
       },
@@ -2629,7 +2631,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I choose the page size?",
-        answer: `No. ${MARKDOWN_PAGE_FACT}`,
+        answer: `Yes. ${MARKDOWN_PAGE_FACT}`,
       },
       {
         question: "Does Markdown to PDF work offline?",
@@ -2637,7 +2639,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-11-17",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-redact-a-pdf",
@@ -4002,7 +4004,7 @@ export const guides: Guide[] = [
         id: "clean-up",
         heading: `${SCAN_ORIGINAL}, ${SCAN_DOCUMENT} or ${SCAN_BW}`,
         body: [
-          `${SCAN_ORIGINAL} keeps the photo's colours, which suits a page with a coloured stamp, a photo or highlighter you need to see. ${SCAN_DOCUMENT} is the starting choice: it makes the page grayscale and stretches the contrast, so off-white paper becomes white and faint print becomes dark, while keeping the grey tones of a pencil note or a signature.`,
+          `${SCAN_ORIGINAL} keeps the photo's colours, which suits a page with a coloured stamp, a photo or highlighter you need to see. ${SCAN_DOCUMENT} is the starting choice: it makes the page grayscale, lifts the shaded parts and stretches the contrast, so off-white paper and paper in a light shadow become white and faint print becomes dark, while keeping the grey tones of a pencil note or a signature.`,
           `${SCAN_BW} turns every pixel pure black or pure white and gives the smallest file, which makes it the best choice for typed text. Each pixel is compared with the brightness of the area around it rather than with one fixed level, so a shadow across one corner of the paper still reads as paper instead of turning black.`,
           `The Clean-up choice sets every page. Each page in the Pages list also has its own Clean-up list, so a page with a coloured stamp can stay ${SCAN_ORIGINAL} among pages of typed text; pressing a Clean-up choice again sets every page once more.`,
         ],
@@ -4050,7 +4052,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-30",
-    updated: "2026-12-22",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-edit-pdf-metadata",
@@ -6416,7 +6418,7 @@ export const guides: Guide[] = [
         heading: "Fonts, columns and other scripts",
         body: [
           `Western European text is set in Courier, one of the fonts PDF readers supply themselves, so nothing is fetched or embedded. ${monospaceClaimSentence()} Where Courier cannot draw a character but that face can, as with Polish or Russian letters, the monospace face is fetched from pdf.xyz's own site and embedded, so columns lined up with spaces stay lined up as long as each line fits the page width.`,
-          `Any other character, in the text or in a shown heading, moves the whole body to a proportional Noto face, and space-aligned columns then stop lining up. The scripts the bundled faces draw are ${DRAWN_SCRIPTS}. ${RTL_REFUSED} text and emoji stop the conversion with an explanation, and so does a mix of scripts that need different fonts, such as Chinese and Bengali in one file. Nothing is swapped for a placeholder.`,
+          `Any other character, in the text or in a shown heading, moves the whole body to a proportional Noto face, and space-aligned columns then stop lining up. The scripts the bundled faces draw are ${DRAWN_SCRIPTS}. Where a file mixes scripts that need different fonts, such as Chinese and Bengali, each part is set in a face that has it. An emoji, or a letter in a script with no font here, such as ${RTL_REFUSED}, prints as an empty box, and the result names those characters and counts them.`,
         ],
       },
       {
@@ -6445,7 +6447,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Which languages come out correctly?",
-        answer: `Western European text, and text in ${DRAWN_SCRIPTS}, gets a font that can draw it. ${RTL_REFUSED} text and emoji are refused with an explanation, and so is any script without a bundled font; the message shows the characters it could not draw.`,
+        answer: `Western European text, and text in ${DRAWN_SCRIPTS}, gets a font that can draw it. ${RTL_REFUSED} letters and emoji print as empty boxes, and so does any script without a bundled font; the result names the characters it could not draw and how many there are.`,
       },
       {
         question: "Why do the accented letters in my file look wrong?",
@@ -6454,7 +6456,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-06",
+    updated: "2026-12-28",
   },
   {
     slug: "how-to-prepare-a-pdf-for-others-to-sign",
@@ -6732,7 +6734,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-29",
+    updated: "2026-12-28",
   },
   // HTML to PDF: an HTML FILE (or code saved as one), never a URL — that is
   // how-to-convert-a-webpage-to-pdf. Read off the worker: the upload is

@@ -41,7 +41,7 @@ import {
 } from "@/lib/pdf/tiff";
 import { MAX_PLAUSIBLE_DPI } from "@/lib/pdf/image-density";
 import { scansToPdf } from "@/lib/pdf/scan-to-pdf";
-import { layoutPlainText, textToPdf } from "@/lib/pdf/text-to-pdf";
+import { layoutPlainText } from "@/lib/pdf/text-to-pdf";
 import {
   MAX_TEXT_PAGES,
   TOO_MANY_TEXT_PAGES,
@@ -50,6 +50,7 @@ import { MAX_SOURCE_BYTES } from "@/lib/tools/limits";
 import { JPEG_30X20, spliceAfterSoi } from "@/tests/jpeg-fixtures";
 import { boxOf, drawnImages } from "@/tests/drawn-images";
 import { useNodeFontSource } from "@/tests/unicode-fonts";
+import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import { runBounded } from "./bounded";
 import * as F from "./conversion-in.fixtures";
 import { FLAT_GREY_MOZJPEG, REAL_JPEGS } from "./real-jpegs.fixtures";
@@ -730,8 +731,11 @@ describe("CI-14: an invalid code point is named as one, not as a script", () => 
   ])("CI-14: %s", async (_what, code, label) => {
     const undo = restore();
     try {
+      // Asked of the font chooser since 2026-12-28, which the stamping tools
+      // still go through. Text to PDF, which this test asked until then, leaves
+      // a box there and says so (`run-faces.test.ts`).
       const text = "a" + String.fromCharCode(code) + "b";
-      const run = textToPdf(text);
+      const run = embedDrawingFont(await PDFDocument.create(), [text]);
       await expect(run).rejects.toBeInstanceOf(PdfEngineError);
       const message = await run.catch((e: Error) => e.message);
       expect(message).toContain(label);

@@ -335,16 +335,17 @@ export interface PrintPlan {
 }
 
 /**
- * Which pages one print sends, and at what pixel size: from page 1, at
+ * Which pages one print sends, and at what pixel size: from page index
+ * `first` (a later part of a long file, or the page being read), at
  * {@link VIEWER_PRINT_DPI} (a page whose side would pass
  * {@link VIEWER_PRINT_MAX_SIDE} drawn smaller to fit it), until
  * {@link VIEWER_PRINT_MAX_PAGES} pages or {@link VIEWER_PRINT_MAX_PIXELS}
- * pixels. The first page is always sent.
+ * pixels. The first page asked for is always sent.
  */
-export function printPlan(sizes: readonly PageSize[]): PrintPlan {
+export function printPlan(sizes: readonly PageSize[], first = 0): PrintPlan {
   const pages: PrintPage[] = [];
   let pixels = 0;
-  for (let index = 0; index < sizes.length; index++) {
+  for (let index = first; index < sizes.length; index++) {
     if (pages.length >= VIEWER_PRINT_MAX_PAGES) {
       return { pages, stoppedBy: "pages" };
     }
@@ -378,8 +379,9 @@ export function readyPrintPlan(
   sizes: readonly PageSize[],
   read: number,
   total: number,
+  first = 0,
 ): PrintPlan | null {
-  if (read >= total) return printPlan(sizes.slice(0, total));
-  const partial = printPlan(sizes.slice(0, Math.max(0, read)));
+  if (read >= total) return printPlan(sizes.slice(0, total), first);
+  const partial = printPlan(sizes.slice(0, Math.max(0, read)), first);
   return partial.stoppedBy !== null ? partial : null;
 }

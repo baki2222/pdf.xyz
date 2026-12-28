@@ -16,6 +16,7 @@ import { resetAnnouncer } from "@/components/a11y/live-region";
 import { countDigitalSignatures } from "@/lib/pdf/digital-signatures";
 import {
   DEFAULT_TEXT_ROTATION,
+  TILE_FONT_SIZE,
   watermarkPdf,
   type WatermarkTiling,
 } from "@/lib/pdf/watermark";
@@ -90,6 +91,7 @@ async function page(size: [number, number]): Promise<Uint8Array> {
 }
 
 const LETTER: [number, number] = [612, 792];
+const A4: [number, number] = [595.28, 841.89];
 const TIGHT_STRAIGHT: WatermarkTiling = { spacing: "tight", rows: "straight" };
 
 /** The copies of `text` drawn on page 1, counted from the content stream. */
@@ -188,7 +190,9 @@ describe("Tile spacing and Tile rows reach the preview and the batch", () => {
   it("the preview draws the engine's copies for Tight and Straight, not Normal's", async () => {
     const bytes = await page(LETTER);
     const options = {
-      fontSize: 60,
+      // The size the slider starts at when Tile is ticked; it stayed at the
+      // single mark's 60 until 2026-12-28, one or two copies to a page.
+      fontSize: TILE_FONT_SIZE,
       rotation: DEFAULT_TEXT_ROTATION,
       opacity: 0.18,
       position: "tile" as const,
@@ -216,6 +220,51 @@ describe("Tile spacing and Tile rows reach the preview and the batch", () => {
     });
   });
 
+  describe("the size Tile starts at", () => {
+    const size = () => screen.getByLabelText("Max font size");
+    const tile = () =>
+      fireEvent.click(screen.getByLabelText(/tile across the page/i));
+
+    it("an untouched size goes down for rows and comes back for one mark", async () => {
+      renderEditor(await page(A4));
+      expect(size()).toHaveProperty("value", "60");
+      tile();
+      expect(size()).toHaveProperty("value", String(TILE_FONT_SIZE));
+      tile();
+      expect(size()).toHaveProperty("value", "60");
+    });
+
+    it("a size the visitor set stays, set before Tile or after", async () => {
+      renderEditor(await page(A4));
+      fireEvent.change(size(), { target: { value: "72" } });
+      tile();
+      expect(size()).toHaveProperty("value", "72");
+      fireEvent.change(size(), { target: { value: "20" } });
+      tile();
+      expect(size()).toHaveProperty("value", "20");
+    });
+
+    it("tiles an A4 page with the word the tool starts with, at a size to read", async () => {
+      const bytes = await page(A4);
+      const at = async (fontSize: number) =>
+        (
+          await watermarkPdf(bytes, "CONFIDENTIAL", {
+            fontSize,
+            rotation: DEFAULT_TEXT_ROTATION,
+            position: "tile",
+          })
+        ).placements;
+      expect(await at(60)).toBeLessThan(4);
+      const copies = await at(TILE_FONT_SIZE);
+      expect(copies).toBeGreaterThanOrEqual(8);
+      renderEditor(bytes);
+      tile();
+      await waitFor(() => expect(previewMarks()).toBe(copies), {
+        timeout: PREVIEW_WAIT_MS,
+      });
+    });
+  });
+
   it(
     "the batch draws Tight and Straight in every file it downloads",
     { timeout: 60_000 },
@@ -224,6 +273,7 @@ describe("Tile spacing and Tile rows reach the preview and the batch", () => {
       const base = {
         opacity: 0.18,
         rotation: DEFAULT_TEXT_ROTATION,
+        fontSize: TILE_FONT_SIZE,
         position: "tile" as const,
         fields: { file: "a" },
       };

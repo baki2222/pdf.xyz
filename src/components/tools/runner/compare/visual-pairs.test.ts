@@ -125,7 +125,7 @@ async function fakeCapture<T>(
     };
     inFlight++;
     maxInFlight = Math.max(maxInFlight, inFlight);
-    const pending = o.capture(canvas, info);
+    const pending = o.capture(canvas, { ...info, dpi: 150 });
     zeroedAtAwait.push(canvas.width === 0 && canvas.height === 0);
     const captured = await pending;
     inFlight--;

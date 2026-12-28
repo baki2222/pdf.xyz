@@ -38,6 +38,8 @@ const SRC = path.join(ROOT, "src");
  */
 const TEXT_API = [
   /\.drawText\s*\(/,
+  // The same call for a font of several faces (text-wrap.ts, 2026-12-28).
+  /\bdrawTextIn\s*\(/,
   /\bStandardFonts\b/,
   /\.embedFont\s*\(/,
   // Making a standard face by name is making a font: a module that only does
@@ -343,7 +345,10 @@ describe("text-drawing call sites", () => {
     // 78 the same day with src/lib/pdf/name-runs.ts, which draws and
     // measures the file names of Merge PDF's contents page and header line,
     // in the faces `embedDrawingFont` gives it. A real member, as above.
-    expect(drawing.length).toBeLessThan(79);
+    // 79 the same day with src/lib/pdf/run-faces.ts, which draws a line in
+    // several faces, each from embedDrawingFont. A real member, not a widened
+    // scan.
+    expect(drawing.length).toBeLessThan(80);
   });
 
   it("finds the modules that are known to draw text", () => {

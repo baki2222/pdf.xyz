@@ -125,7 +125,6 @@ import {
   MIN_CROP_DIMENSION,
   PT_PER_INCH,
   TEXT_PAGE_MARGIN_PT,
-  US_LETTER_LABEL,
   inches,
 } from "@/lib/pdf/page-geometry";
 import {
@@ -408,7 +407,7 @@ const ENLARGE_CHOICE = SMALL_IMAGES_CHOICES.find((c) => c.id === "enlarge")!;
  * enlarged" until 2026-11-08 (audits jpg-to-pdf#4 / png-to-pdf#4), when the
  * Small images choice arrived; it is still the default.
  */
-export const IMAGE_PAGE_FACT = `Each image goes on its own page, centred. Unless you change the page setup, that page is ${DEFAULT_IMAGE_ORIENTATION} with a ${inches(imageMarginPoints(DEFAULT_IMAGE_PAGE_OPTIONS.margin))} in margin, and its size is ${DEFAULT_IMAGE_SIZE}. Larger images are scaled down to fit; smaller ones keep their own size unless you choose ${ENLARGE_CHOICE.label} under ${SMALL_IMAGES_LABELS.heading}, which scales them up to the margin. Fit to image makes each page the size of its image instead, plus the margin.`;
+export const IMAGE_PAGE_FACT = `Each image goes on its own page, centred. Unless you change the page setup, that page is ${DEFAULT_IMAGE_ORIENTATION} with a ${inches(imageMarginPoints(DEFAULT_IMAGE_PAGE_OPTIONS.margin))} in margin, and its size is ${DEFAULT_IMAGE_SIZE}. Larger images are scaled down to fit; smaller ones keep their own size unless you choose ${ENLARGE_CHOICE.label} under ${SMALL_IMAGES_LABELS.heading}, which scales them up to the margin. Fit to image makes each page the size of its image instead, and sets Margin to None unless you have chosen a margin.`;
 
 /**
  * JPG / PNG to PDF's TIFF input (2026-11-04), from the reader's own leaf
@@ -418,11 +417,11 @@ export const IMAGE_PAGE_FACT = `Each image goes on its own page, centred. Unless
 export const TIFF_FACT = `Every page of a TIFF becomes a PDF page, in order, stored without loss at its size on paper (from the TIFF's resolution). Up to ${MAX_TIFF_PAGES} pages and ${MAX_TIFF_PAGE_PIXELS / 1_000_000} megapixels a page; ${orJoin([...new Set(Object.values(TIFF_COMPRESSIONS))])} TIFFs are read.`;
 
 /**
- * Markdown to PDF's page, as its engine lays it out: one fixed page. It was
- * Text to PDF's too (as TEXT_PAGE_FACT) until 2026-11-16, when Text to PDF
- * got page setup (audit backlog #5) and the two sentences parted.
+ * Markdown to PDF's page: the sizes its chips offer, from Text to PDF's
+ * table, starting on the browser region's paper, and margins that are fixed.
+ * Until 2026-12-28 it was US Letter for everyone.
  */
-export const MARKDOWN_PAGE_FACT = `${US_LETTER_LABEL} portrait pages with ${inches(TEXT_PAGE_MARGIN_PT)} in margins and a page number (1 / N) at the foot of each page.`;
+export const MARKDOWN_PAGE_FACT = `${TEXT_PAGE_SETUP_LABELS.pageSize}: ${orJoin(TEXT_PAGE_SIZES.map((s) => s.label))}, starting on ${imageDefaultPaperCopy()}. Pages are portrait, with ${inches(TEXT_PAGE_MARGIN_PT)} in margins and a page number (1 / N) at the foot of each page.`;
 
 const TEXT_DEFAULT_MARGIN = TEXT_MARGINS.find(
   (m) => m.id === DEFAULT_TEXT_PAGE_OPTIONS.margin,
@@ -487,8 +486,8 @@ const MARKDOWN_BLOCK_PHRASE: Record<MarkdownBlockKind, string> = {
  * clicked" said with no scope: a link in a table cell still only prints
  * (markdown-runs.test.ts reads no annotation for it), so the sentence says
  * "outside table cells". Until the review of 2026-11-17 the faces sentence had
- * no scope either; one character outside Western European text sets the whole
- * PDF in one Noto face (the page's own FAQ says so), so it is scoped too.
+ * no scope either; a word with a letter outside the Western European set has
+ * no bold or italic here (the page's own FAQ says so), so it is scoped too.
  * stale-page-claims.test.ts bans the unscoped shape and reads the faces from
  * the PDF on both sides of the line.
  */
@@ -1583,7 +1582,7 @@ function runnerFaq(tool: Tool): ToolFaqEntry[] {
         },
         {
           question: `What does the PDF from ${tool.name} look like?`,
-          answer: `${MARKDOWN_PAGE_FACT} There is no page-size or margin setting.`,
+          answer: `${MARKDOWN_PAGE_FACT} The margins and fonts cannot be changed.`,
         },
       ];
     /*

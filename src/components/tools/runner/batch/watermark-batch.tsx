@@ -13,6 +13,7 @@ import {
   DEFAULT_IMAGE_ROTATION,
   DEFAULT_IMAGE_SCALE,
   DEFAULT_TEXT_ROTATION,
+  TILE_FONT_SIZE,
   validateWatermarkText,
   WATERMARK_TILE_ROWS,
   WATERMARK_TILE_SPACINGS,
@@ -182,7 +183,13 @@ export function WatermarkBatch(props: SinglePdfBatch) {
           opacity: opacity / 100,
           rotation,
           position: tile ? "tile" : position,
-          ...(tile ? { tiling: { spacing: tileSpacing, rows: tileRows } } : {}),
+          // The size the editor's slider starts at for tiles.
+          ...(tile
+            ? {
+                tiling: { spacing: tileSpacing, rows: tileRows },
+                fontSize: TILE_FONT_SIZE,
+              }
+            : {}),
           ...(pageMode === "some" ? { pages: pageList } : {}),
         },
       ),

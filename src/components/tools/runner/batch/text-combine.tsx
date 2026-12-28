@@ -105,6 +105,7 @@ export function TextCombine({
       const bytes = await textsToPdf(sections, {
         ...page,
         title: "Combined text",
+        onNote: (note) => notes.push(note),
       });
       return { bytes, notes, combined: sections.length };
     });

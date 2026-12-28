@@ -123,8 +123,10 @@ describe("image to PDF · Rotate on a card", () => {
     ).toBeInTheDocument();
     fireEvent.click(rotateTwo);
     const [one, two] = await pages(await createAndDownload());
-    // Fit to image keeps the default Large margin: subtract it on each side.
-    const m = (one!.width - JPEG_WIDTH) / 2;
+    // INVERTED 2026-12-28: Fit to image kept the default Large margin until
+    // then, and this subtracted it on each side.
+    const m = 0;
+    expect(one!.width).toBe(JPEG_WIDTH);
     expect(one).toMatchObject({ x: m, y: JPEG_HEIGHT + m });
     // A quarter turn clockwise: portrait page, top-left corner now top-right.
     expect(two!.height).toBeGreaterThan(two!.width);
@@ -189,6 +191,66 @@ describe("image to PDF · Small images", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fit to image" }));
     expect(chip("enlarge")).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText(SMALL_IMAGES_LABELS.fitNote)).toBeInTheDocument();
+  });
+});
+
+/**
+ * Fit to image promised the image's own size and added the default margin on
+ * every side (until 2026-12-28). Margin follows it to None, where the visitor
+ * sees it, as long as they have not chosen a margin themselves.
+ */
+describe("image to PDF · Margin under Fit to image", () => {
+  const press = (name: RegExp | string) =>
+    fireEvent.click(screen.getByRole("button", { name }));
+  const margin = () =>
+    within(screen.getByRole("group", { name: "Margin" }))
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("aria-pressed") === "true")
+      .map((b) => b.textContent);
+
+  it.each(["jpg", "png"] as const)(
+    "an untouched margin goes to None, and the page is the image (%s)",
+    async (kind) => {
+      await mount([jpeg("one.jpg")], kind);
+      expect(margin()).toEqual(["Large0.5 in"]);
+      press("Fit to image");
+      expect(margin()).toEqual(["None"]);
+      const [page] = await pages(await createAndDownload());
+      expect([page!.width, page!.height]).toEqual([JPEG_WIDTH, JPEG_HEIGHT]);
+    },
+  );
+
+  it("comes back when another paper is picked", async () => {
+    await mount([jpeg("one.jpg")]);
+    press("Fit to image");
+    press("A4");
+    expect(margin()).toEqual(["Large0.5 in"]);
+  });
+
+  it("a margin the visitor pressed stays, before and after", async () => {
+    await mount([jpeg("one.jpg")]);
+    press(/^Small/);
+    press("Fit to image");
+    expect(margin()).toEqual([expect.stringMatching(/^Small/)]);
+    press(/^Large/);
+    press("A4");
+    press("Fit to image");
+    expect(margin()).toEqual(["Large0.5 in"]);
+    const [page] = await pages(await createAndDownload());
+    expect(page!.width).toBe(JPEG_WIDTH + 72);
+  });
+
+  it("None pressed under Fit to image stays None on paper", async () => {
+    await mount([jpeg("one.jpg")]);
+    press("Fit to image");
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Margin" })).getByRole(
+        "button",
+        { name: "None" },
+      ),
+    );
+    press("A4");
+    expect(margin()).toEqual(["None"]);
   });
 });
 

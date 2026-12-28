@@ -36,14 +36,7 @@ import {
   TRANSLATE_PAGES_NEED_TEXT,
 } from "@/lib/tools/translate-page-choice";
 import { toolFileCeilingMb } from "@/lib/tools/file-ceilings";
-import {
-  UNSUPPORTED_SCRIPTS,
-  unsupportedScriptFor,
-} from "@/lib/pdf/font-packs";
-import {
-  missingPageMarker,
-  withheldPagesMarker,
-} from "@/lib/workers/translate/chunking";
+import { UNSUPPORTED_SCRIPTS } from "@/lib/pdf/font-packs";
 
 /*
  * Behaviour claims below were read from the implementation on 2026-09-27:
@@ -98,11 +91,11 @@ import {
  *    partly run; so a document over AI_CHARACTER_ALLOWANCE_DELIVERED can never
  *    run. A withheld-page marker is about THIS JOB'S reservation (declared text
  *    x headroom) or its declared text-page count, not the daily allowance;
- *  - src/lib/pdf/font-packs.ts — Markdown to PDF refuses scripts it cannot
- *    draw; the target languages it refuses, and the page-notice sign it
- *    refuses (U+FE0F in "⚠️", classed as emoji), are derived below, not typed.
- *    Verified 2026-09-27 by running markdownToPdf: Arabic and Thai refused, a
- *    notice line refused, "⚠" without U+FE0F accepted;
+ *  - src/lib/pdf/font-packs.ts — Markdown to PDF prints an empty box for a
+ *    letter no face here has; the target languages that meets are derived
+ *    below, not typed. Until 2026-12-28 it refused them, and a page notice
+ *    with them ("⚠️" carries U+FE0F). The notice's sign is drawn in black now
+ *    (`run-faces.test.ts`, "without its picture selector");
  *  - src/app/privacy/page.tsx §3 — only the extracted text goes to a
  *    third-party AI provider, never the PDF file, under agreements that
  *    prohibit training on data sent through the API.
@@ -154,25 +147,8 @@ const EXAMPLE_PDF = translatedPdfOutputName("lease.pdf");
  */
 const PDF_COVERAGE = translatePdfCoverage();
 
-/** Code points Markdown to PDF refuses, named by the refusal table it uses. */
-const refusedNames = (text: string): string[] =>
-  [...text].flatMap((ch) => {
-    const hit = unsupportedScriptFor(ch.codePointAt(0)!);
-    return hit ? [hit.name] : [];
-  });
-// Positive control: the scan must see a code point straight out of the table.
-const firstRefused = UNSUPPORTED_SCRIPTS[0]?.ranges[0]?.[0];
-if (
-  firstRefused === undefined ||
-  refusedNames(String.fromCodePoint(firstRefused)).length === 0
-) {
-  throw new Error(
-    "translate-pdf: the refused-character scan is blind to the refusal table",
-  );
-}
-
 /**
- * Target languages whose script Markdown to PDF refuses to draw (today Arabic,
+ * Target languages whose script Markdown to PDF cannot draw (today Arabic,
  * right to left, and Thai, no face shipped). Derived by matching the language
  * name to the refused script's name, so shipping a face empties it and the
  * FAQ clause below disappears with it.
@@ -187,41 +163,9 @@ if (
   !UNTYPESET.includes("ar")
 ) {
   throw new Error(
-    "translate-pdf: Markdown to PDF refuses Arabic but the language match missed it",
+    "translate-pdf: Markdown to PDF cannot draw Arabic but the language match missed it",
   );
 }
-
-/**
- * The page notices the worker writes into translation.md, run through the same
- * refusal table Markdown to PDF uses. Today each opens with "⚠️", whose U+FE0F
- * is classed as emoji, so a package carrying a notice is refused there. Fix the
- * marker and this clause disappears.
- */
-const PAGE_NOTICES = [
-  missingPageMarker({
-    pageNumber: 1,
-    characters: TRANSLATE_MAX_INPUT_CHARS + 1,
-  }),
-  withheldPagesMarker([1], "characters", { characters: 1 }, null),
-];
-if (!PAGE_NOTICES.every((notice) => notice.includes("Page 1"))) {
-  throw new Error(
-    "translate-pdf: the page-notice sample no longer names its page",
-  );
-}
-const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
-const NOTICE_SIGNS = [
-  ...new Set(
-    PAGE_NOTICES.flatMap((notice) =>
-      [...segmenter.segment(notice)]
-        .map((part) => part.segment)
-        .filter((grapheme) => refusedNames(grapheme).length > 0),
-    ),
-  ),
-];
-const NOTICE_CLASSES = [
-  ...new Set(NOTICE_SIGNS.flatMap((sign) => refusedNames(sign))),
-];
 
 /** Typed as TranslateLanguage, so dropping one from the list fails the build. */
 const name = (code: TranslateLanguage): string => LANGUAGE_NAMES[code];
@@ -235,10 +179,7 @@ const markdownCaveats = [
     ? // CHANGED 2026-11-15 (audit #29 slice 2): "… so ${either} output has
       // to go into your own document." Read next to the reflowed PDF, that
       // said Thai gets no PDF at all; it is about typesetting the Markdown.
-      `That tool refuses scripts it cannot draw correctly, so ${either(UNTYPESET)} Markdown has to be typeset in your own document instead.`
-    : "",
-  NOTICE_SIGNS.length > 0
-    ? `It also refuses a translation.md carrying any page notice, because the ${NOTICE_SIGNS.join(" ")} in each notice counts as ${NOTICE_CLASSES.join(", ")} there; delete that sign first.`
+      `That tool prints an empty box for each letter it has no font for, so ${either(UNTYPESET)} Markdown has to be typeset in your own document instead.`
     : "",
 ].filter(Boolean);
 

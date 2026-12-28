@@ -193,6 +193,9 @@ export function copyFiles(): string[] {
     // Flatten PDF's refusal of a dynamic XFA form and its download names,
     // moved out of the engine (2026-11-29) so the page loads without it.
     path.join(ROOT, "src", "lib", "pdf", "flatten-copy.ts"),
+    // What a text made into a PDF lost to an empty box (2026-12-28): the
+    // note on the result. Walked from its first file.
+    path.join(ROOT, "src", "lib", "pdf", "run-faces.ts"),
     // Create Fillable Forms' edits to existing fields (2026-11-29, audit
     // create-forms#6): the card's refusals. Walked from its first file.
     path.join(ROOT, "src", "lib", "pdf", "existing-fields.ts"),

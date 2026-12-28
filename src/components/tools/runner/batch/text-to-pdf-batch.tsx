@@ -120,9 +120,12 @@ export function TextToPdfBatch({
       if (await headLooksBinary(file)) throw new PdfEngineError(binaryReason());
       const decoded = await decodeTextFile(file, { keepFormFeeds: true });
       const name = file.name || "text.txt";
+      const read = describeDecoding(decoded);
+      const notes = read ? [read] : [];
       const bytes = await textToPdf(decoded.text, {
         ...page,
         title: name.replace(/\.[^/.]+$/, ""),
+        onNote: (note) => notes.push(note),
       });
       const row: TextBatchRow = {
         name: textPdfOutputName(name),
@@ -130,8 +133,7 @@ export function TextToPdfBatch({
         inputBytes: file.size,
         characters: decoded.text.length,
       };
-      const note = describeDecoding(decoded);
-      return note ? withNote(row, note) : row;
+      return notes.length ? withNote(row, notes.join(" ")) : row;
     },
     [page],
   );

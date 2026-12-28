@@ -115,7 +115,7 @@ async function fakeCapture<T>(
       pageWidth: pw,
       pageHeight: ph,
     };
-    const captured = await o.capture(canvas, info);
+    const captured = await o.capture(canvas, { ...info, dpi: 150 });
     if (o.signal?.aborted) break;
     const page = {
       ...info,

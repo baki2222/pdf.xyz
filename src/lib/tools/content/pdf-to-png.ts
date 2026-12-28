@@ -1,6 +1,9 @@
 import type { ToolContent } from "./types";
 import { PDF_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
-import { CUSTOM_DPI_CEILING_SENTENCE } from "../raster-custom-copy";
+import {
+  CUSTOM_DPI_CEILING_SENTENCE,
+  STATED_DPI_SENTENCE,
+} from "../raster-custom-copy";
 import { BOARD_PAGE_LIMIT_SENTENCE } from "@/lib/pdf/pdfjs-board-limit";
 import {
   BLACK_WHITE_HINT,
@@ -219,7 +222,7 @@ const content: ToolContent = {
     },
     {
       q: "Which resolution should I choose?",
-      a: `PDF pages are sized in points, ${POINTS_PER_INCH} of them per inch, and the renderer turns every inch of page into as many pixels as the chosen DPI, unless the page is big enough to reach the pixel ceiling. Choose ${lowest.label} (${lowest.dpi} DPI) for pages that will only be looked at on a monitor, keep ${standard.label} (${standard.dpi} DPI) when unsure, and move up to ${highest.label} (${highest.dpi} DPI) for printing or for zooming into small print; Custom takes any whole number from ${customRange}, though no side of a page image passes the pixel ceiling. Doubling the DPI roughly quadruples the pixels on each page, so files grow and rendering slows.`,
+      a: `PDF pages are sized in points, ${POINTS_PER_INCH} of them per inch, and the renderer turns every inch of page into as many pixels as the chosen DPI, unless the page is big enough to reach the pixel ceiling. Choose ${lowest.label} (${lowest.dpi} DPI) for pages that will only be looked at on a monitor, keep ${standard.label} (${standard.dpi} DPI) when unsure, and move up to ${highest.label} (${highest.dpi} DPI) for printing or for zooming into small print; Custom takes any whole number from ${customRange}, though no side of a page image passes the pixel ceiling. Doubling the DPI roughly quadruples the pixels on each page, so files grow and rendering slows. ${STATED_DPI_SENTENCE}`,
     },
     {
       q: "Can I convert only some pages?",

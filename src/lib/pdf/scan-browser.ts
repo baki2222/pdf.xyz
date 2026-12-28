@@ -190,7 +190,7 @@ export async function preparePhotoPage(
     plane:
       enhancement === "bw"
         ? blackWhitePlane(data, width, height)
-        : documentPlane(data),
+        : documentPlane(data, width, height),
     width,
     height,
   };
@@ -233,7 +233,7 @@ export async function pagePreview(
     const plane =
       enhancement === "bw"
         ? blackWhitePlane(image.data, canvas.width, canvas.height)
-        : documentPlane(image.data);
+        : documentPlane(image.data, canvas.width, canvas.height);
     image.data.set(planeToRgba(plane));
     ctx.putImageData(image, 0, 0);
   }

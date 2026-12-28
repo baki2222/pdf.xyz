@@ -556,13 +556,13 @@ describe("Markdown to PDF's catalogue line says what the renderer draws", () => 
     expect(SAMPLE.split("https://example.com/c")).toHaveLength(2);
   });
 
-  it("does not promise bold or italics, which a non-Western document loses", () => {
+  it("does not promise bold or italics, which words in other letters do not get", () => {
     // The parser does style them (positive control on the reason)...
     const paragraph = blocks.find((b) => b.kind === "paragraph")!;
     const styled = (blockRuns(paragraph) ?? []).filter((r) => r.style !== 0);
     expect(styled.length).toBeGreaterThanOrEqual(3);
-    // ...but the line stays clear of them: one character outside Western
-    // European text sets the whole PDF in one Noto face, no bold, no oblique.
+    // ...but the line stays clear of them: a word with letters outside the
+    // Western European set prints in a Noto face with no bold and no oblique.
     expect(line).not.toMatch(/\bbold\b|\bitalic/i);
   });
 });
@@ -590,7 +590,7 @@ const MARKDOWN_FACES_SHIPPED = [
 
 const MARKDOWN_FACES_HONEST = [
   MARKDOWN_SYNTAX_FACT,
-  "One character outside that set moves the body text to a single regular-weight Noto face: headings then differ by size only, quotes are upright, and inline bold and italics print in that same face.",
+  "A word with a letter outside that set, even a Polish letter, prints in a regular-weight Noto face, because no bundled font has bold or italic letters for it.",
   "This is a clean document renderer. For Western European text, in paragraphs, list items and quotes, bold text is set in the bold face, italics in the oblique face.",
 ];
 
@@ -611,7 +611,9 @@ describe("Markdown to PDF scopes its bold and italic faces to Western European t
     expect(offenders(MARKDOWN_FACES_SHAPES, SERVED, SOURCES)).toEqual([]);
   });
 
-  it("the PDF agrees: bold and italics get faces of their own only while the text is Western European", async () => {
+  // INVERTED 2026-12-28: until then one Polish letter anywhere left the
+  // styled words no faces of their own, and this asked for a difference of 0.
+  it("the PDF agrees: Western European words get bold and italic faces, and other words do not", async () => {
     const restore = useNodeFontSource();
     try {
       const faces = async (text: string) =>
@@ -623,13 +625,15 @@ describe("Markdown to PDF scopes its bold and italic faces to Western European t
       // three faces to the body text and code (positive control).
       expect(await faces(bare)).toBe(2);
       expect(await faces(styled)).toBe(5);
-      // One Polish letter: they add none, as the page's FAQ says.
+      // One Polish letter elsewhere takes none of them away.
       const z = String.fromCodePoint(0x017c);
       const withZ = (text: string) => text.replace("Plain", `Plain${z}`);
       expect(withZ(styled)).not.toBe(styled);
-      // Health: a read that found no faces would make 0 - 0 a pass.
-      expect(await faces(withZ(bare))).toBeGreaterThan(0);
-      expect((await faces(withZ(styled))) - (await faces(withZ(bare)))).toBe(0);
+      expect((await faces(withZ(styled))) - (await faces(withZ(bare)))).toBe(3);
+      // A styled word with such a letter gets no bold: the page's scope.
+      expect(
+        (await faces(`Plain${z} **${z}${z}**`)) - (await faces(`Plain${z}`)),
+      ).toBe(0);
     } finally {
       restore();
     }

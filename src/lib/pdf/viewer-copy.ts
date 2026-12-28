@@ -34,6 +34,7 @@ export const VIEWER_LABELS = {
   fullScreen: "Full screen",
   exitFullScreen: "Exit full screen",
   print: "Print",
+  printFrom: "Print from page",
   download: "Download PDF",
   doMore: "Do more with this PDF",
 } as const;
@@ -69,15 +70,24 @@ export const VIEWER_PRINT_WAITING =
   "Print is ready once the page sizes are read.";
 
 /**
- * Before a print that stops short of the last page: how many pages it
- * sends and why. Null when it sends them all.
+ * Which pages a print sends when it is not all of them, why it stops, and
+ * where the next part starts. Null when it sends the whole document.
+ *
+ * Until 2026-12-28 it read "Printing pages 1 to 45 of 60" before anything was
+ * printed, and sent the reader to another program for the other pages.
  */
 export function viewerPrintNote(plan: PrintPlan, total: number): string | null {
-  if (plan.stoppedBy === null) return null;
-  const n = plan.pages.length;
+  const from = (plan.pages[0]?.index ?? 0) + 1;
+  const to = from + plan.pages.length - 1;
+  if (from === 1 && to >= total) return null;
+  const n = (page: number) => page.toLocaleString("en-US");
+  const pages =
+    from === to ? `page ${n(from)}` : `pages ${n(from)} to ${n(to)}`;
+  const sends = `Print sends ${pages} of ${n(total)}.`;
+  if (plan.stoppedBy === null) return sends;
   const why =
     plan.stoppedBy === "pages"
-      ? `Print sends at most ${VIEWER_PRINT_MAX_PAGES} pages at once`
-      : `Print draws each page as an image at ${VIEWER_PRINT_DPI} dpi and holds at most ${VIEWER_PRINT_MAX_PIXELS / 1_000_000} megapixels at once, so large pages fill it sooner`;
-  return `Printing pages 1 to ${n} of ${total.toLocaleString("en-US")}. ${why}. To print every page, download the PDF and print it from a PDF reader.`;
+      ? `One print holds at most ${VIEWER_PRINT_MAX_PAGES} pages`
+      : `Each page is drawn as an image at ${VIEWER_PRINT_DPI} dpi, and one print holds at most ${VIEWER_PRINT_MAX_PIXELS / 1_000_000} megapixels`;
+  return `${sends} ${why}. The next part starts at page ${n(to + 1)}.`;
 }

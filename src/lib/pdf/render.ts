@@ -569,7 +569,10 @@ export async function rasterizePdf(
     // first would be a second full pass over every pixel for nothing.
     grayscale: grayscale && format !== "jpg",
     transparent: rest.transparent === true && format === "png",
-    capture: (canvas): Promise<Uint8Array | null> => encode(canvas),
+    // Stamped here because only here is the DPI the page really got known
+    // (after the pixel ceiling); no encoder writes one (image-dpi-stamp.ts).
+    capture: async (canvas, { dpi }): Promise<Uint8Array | null> =>
+      (await import("./gray-output")).stampImageDpi(await encode(canvas), dpi),
     onPage: onPage && ((page) => onPage(toRasterPage(page))),
   });
   return pages.map(toRasterPage);
@@ -651,10 +654,11 @@ export interface CapturePagesOptions<T> extends Omit<
    * needs the pixels in another form (a luminance plane, say) takes them here
    * and keeps only what it produced: nothing page-sized is retained across the
    * document. Returning `null` fails the page, exactly as a failed encode does.
+   * `page.dpi` is the resolution really used ({@link RasterPage.dpi}).
    */
   capture: (
     canvas: HTMLCanvasElement,
-    page: RasterCanvasInfo,
+    page: RasterCanvasInfo & { dpi: number },
   ) => Promise<T | null> | T | null;
   /** Invoked as each page finishes, in page order. */
   onPage?: (page: CapturedPage<T>) => void;
@@ -792,12 +796,13 @@ export async function capturePdfPages<T>(
         }
 
         if (grayscale) grayscaleCanvas(canvas);
-        const info: RasterCanvasInfo = {
+        const info = {
           index: i,
           width,
           height,
           pageWidth: base.width,
           pageHeight: base.height,
+          dpi: fit.dpi,
         };
         // Let the caller paint over the pixels (e.g. redaction boxes) before the
         // image is encoded — this is what makes the covered content unrecoverable.
@@ -815,7 +820,6 @@ export async function capturePdfPages<T>(
         const rendered: CapturedPage<T> = {
           ...info,
           data: captured,
-          dpi: fit.dpi,
           dpiCapped: fit.dpiCapped,
           undecodedImages,
         };

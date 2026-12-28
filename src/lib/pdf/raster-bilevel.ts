@@ -24,6 +24,7 @@
 import type { RasterFormat } from "./raster-format";
 import { bitonalThreshold, packBitonal } from "./grayscale-bitonal";
 import { encodeGrayJpeg } from "./gray-jpeg";
+import { stampImageDpi } from "./image-dpi-stamp";
 import { encodeBilevelPng } from "./png-bilevel";
 import { clampJpegQuality, DEFAULT_JPEG_QUALITY } from "./pdf-to-image";
 import {
@@ -89,17 +90,18 @@ export async function rasterizeBilevel(
   });
   const pages = await capturePdfPages(bytes, {
     ...rest,
-    capture: async (canvas) => {
+    capture: async (canvas, { dpi }) => {
       const ctx = canvas.getContext("2d");
       if (!ctx) return null;
       const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      return encodeBilevel(
+      const image = await encodeBilevel(
         luminancePlane(data),
         canvas.width,
         canvas.height,
         format,
         quality,
       );
+      return stampImageDpi(image, dpi);
     },
     onPage: onPage && ((page) => onPage(toRasterPage(page))),
   });

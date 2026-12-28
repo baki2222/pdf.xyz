@@ -38,6 +38,7 @@ import {
 import { PDFArray, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import { inflateSync } from "node:zlib";
 import { TextToPdfRunner } from "./runner/text-to-pdf-runner";
+import { MarkdownToPdfRunner } from "./runner/markdown-to-pdf-runner";
 import { ENDING_WAIT_MS } from "./runner/runner-kit";
 import { HtmlRenderWorkerPanel } from "./html-render-worker-panel";
 
@@ -191,6 +192,47 @@ describe("Text to PDF starts on the regional paper", () => {
         height: legal.width,
         fontSize: 14,
       });
+    },
+  );
+});
+
+// Until 2026-12-28 every Markdown PDF was US Letter, wherever the visitor was.
+describe("Markdown to PDF starts on the regional paper too", () => {
+  const download = async () => {
+    fireEvent.change(screen.getByPlaceholderText(/paste Markdown/), {
+      target: { value: "hello" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Create PDF/ }));
+    await screen.findByText("PDF created", {}, RESULT);
+    fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+    expect(downloads).toHaveLength(1);
+    const { width, height } = await pageOf(downloads[0]!);
+    return { width, height };
+  };
+
+  it.each([
+    [["bn-BD"], "a4"],
+    [["en-US"], "letter"],
+  ])(
+    "%j -> %s, and the downloaded PDF is that paper",
+    async (languages, paper) => {
+      speaks(...languages);
+      render(withRouter(<MarkdownToPdfRunner />));
+      expect(pressedSize()).toEqual([label(paper)]);
+      expect(await download()).toEqual(sizeOf(paper));
+    },
+    RESULT_TEST,
+  );
+
+  it(
+    "a pressed size is what is downloaded",
+    { timeout: RESULT_TEST },
+    async () => {
+      speaks("en-GB");
+      render(withRouter(<MarkdownToPdfRunner />));
+      fireEvent.click(screen.getByRole("button", { name: label("legal") }));
+      expect(pressedSize()).toEqual([label("legal")]);
+      expect(await download()).toEqual(sizeOf("legal"));
     },
   );
 });

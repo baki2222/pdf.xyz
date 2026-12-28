@@ -307,6 +307,18 @@ export interface GlyphProof {
 }
 
 /**
+ * `content` without what a built-in face shows: its codes are letters of one
+ * byte, not glyph ids. Until 2026-12-28 no text tool drew with both kinds in
+ * one file; Markdown to PDF keeps its bold beside other letters now.
+ */
+function embeddedOnly(content: string): string {
+  return content.replace(
+    /\/(?:Helvetica|Courier|Times)[^\s/]*\s+[\d.]+\s+Tf[\s\S]*?\bET\b/g,
+    "",
+  );
+}
+
+/**
  * Follow the chain on a saved PDF and report every way it could be blank.
  *
  * Deliberately returns counts rather than a boolean: a caller asserting
@@ -316,7 +328,7 @@ export interface GlyphProof {
  */
 export async function proveGlyphs(bytes: Uint8Array): Promise<GlyphProof> {
   const doc = await PDFDocument.load(bytes);
-  const glyphIds = drawnGlyphIds(contentStreamText(doc));
+  const glyphIds = drawnGlyphIds(embeddedOnly(contentStreamText(doc)));
   const files = embeddedFontFiles(doc);
   const unicode = toUnicodeMap(doc);
   const extractedText = glyphIds.map((id) => unicode.get(id) ?? "").join("");
