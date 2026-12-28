@@ -12,6 +12,9 @@ import {
   type WebpageFetchFailure,
 } from "../html-render/engine";
 
+/** No signal here; the way to be told that a page printed without tags. */
+const RUN = { onUntagged: expect.any(Function) };
+
 const PDF = new TextEncoder().encode(
   "%PDF-1.7\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n",
 );
@@ -77,7 +80,7 @@ describe("html-render processor", () => {
     expect(renderUrl).toHaveBeenCalledWith(
       "https://example.com/report",
       DEFAULT_HTML_RENDER_OPTIONS,
-      {},
+      RUN,
       DEFAULT_WEBPAGE_CAPTURE_OPTIONS,
     );
     if (result.ok)
@@ -108,7 +111,7 @@ describe("html-render processor", () => {
         orientation: "landscape",
         onePage: true,
       },
-      {},
+      RUN,
       DEFAULT_WEBPAGE_CAPTURE_OPTIONS,
     );
     await processor.process({
@@ -130,7 +133,7 @@ describe("html-render processor", () => {
         margin: "none",
         viewport: "phone",
       },
-      {},
+      RUN,
     );
   });
 
@@ -147,7 +150,7 @@ describe("html-render processor", () => {
     expect(renderUrl).toHaveBeenCalledWith(
       "https://example.com/report",
       DEFAULT_HTML_RENDER_OPTIONS,
-      {},
+      RUN,
       { ...DEFAULT_WEBPAGE_CAPTURE_OPTIONS, hideOverlays: true },
     );
     renderUrl.mockClear();

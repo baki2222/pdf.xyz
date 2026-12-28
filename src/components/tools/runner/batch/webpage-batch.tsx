@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils";
 import { jobBusyLabel } from "../../worker-job";
 import { useWorkerPanel } from "../../worker-panel-shell";
 import { Spinner } from "../runner-kit";
+import { withNote } from "@/lib/batch";
 import { untaggedSentence } from "../../untagged-note";
 import { useBatchRunner, type BatchUnit } from "../use-batch-runner";
 import { useUnsavedGuard } from "../use-unsaved-guard";
@@ -67,8 +68,6 @@ const addresses = (n: number) => `${n} ${n === 1 ? "address" : "addresses"}`;
 
 interface Captured extends CapturedPage {
   name: string;
-  /** What its card would say beside the download. */
-  note: string | null;
 }
 const outputsOf = (row: Captured) => [{ name: row.name, blob: row.blob }];
 
@@ -145,15 +144,17 @@ export function WebpageBatch({
         report: workerOutcomeReporter(TOOL),
       },
     );
-    return async (file: File, signal: AbortSignal): Promise<Captured> => {
+    return async (file: File, signal: AbortSignal) => {
       setJobPhase(null);
       const { artifact, output, job } = await one(file, signal);
-      return {
+      const row: Captured = {
         address: addressOf.get(file)!,
         name: artifact.filename,
-        note: untaggedSentence(job, true),
         blob: new Blob([output as BlobPart], { type: artifact.contentType }),
       };
+      // What the card of a single address would say beside the download.
+      const note = untaggedSentence(job, true);
+      return note ? withNote(row, note) : row;
     };
   }, [run, finished, addressOf]);
 
@@ -342,7 +343,6 @@ export function WebpageBatch({
       progressLabel="Webpage to PDF list progress"
       footnote="The pages are captured one at a time."
       outputs={outputsOf}
-      rowNote={({ result }) => (result?.note ? { text: result.note } : null)}
       describe={(row) => `${row.name} · ${formatBytes(row.blob.size)}`}
       downloadLabel={(_item, row) => `Download ${row.name}`}
       doneSentence={(p) => `List complete. ${p.done} done, ${p.error} failed.`}

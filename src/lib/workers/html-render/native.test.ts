@@ -12,11 +12,15 @@ import {
   probeChromiumFromConfig,
   PRINT_TO_PDF_OPTIONS,
   UNLINK_SYNTHETIC_ORIGIN,
+  MAX_TAGGED_ELEMENTS,
+  printToPdf,
   VIRTUAL_TIME_BUDGET_MS,
   type ChromiumLaunch,
 } from "./native";
 import {
   HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES,
+  HTML_RENDER_MAX_RAW_BYTES,
+  resolveNativeHtmlRenderConfig,
   type NativeHtmlRenderConfig,
 } from "./native-config";
 import { RenderMemoryError } from "./memory-watch";
@@ -31,6 +35,8 @@ import {
 import { createHtmlRenderProcessor } from "../processor/html-render";
 import { DEFAULT_HTML_RENDER_OPTIONS } from "@/lib/jobs/html-render-options";
 import { DEFAULT_WEBPAGE_CAPTURE_OPTIONS } from "@/lib/jobs/webpage-capture-options";
+import { sanitizeJobResults } from "@/lib/jobs/results";
+import { printedObjects, printedPdf } from "@/tests/printed-pdf";
 import { HIDE_OVERLAYS_SCRIPT } from "./overlays";
 import {
   STAMP_EMPTY_HEADER,
@@ -108,6 +114,8 @@ function fakeChromium(
     printsWhileLoading?: boolean;
     /** How long a print takes to answer. Default: at once. */
     printTakesMs?: number;
+    /** How many elements the page says it has. Default: no answer. */
+    elements?: number;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -250,7 +258,9 @@ function fakeChromium(
             msg,
             msg.params.expression === LAZY_SCROLL_MEASURE
               ? { result: { value: { height: 3000, viewport: 800 } } }
-              : {},
+              : String(msg.params.expression).includes("getElementsByTagName")
+                ? { result: { value: opts.elements } }
+                : {},
           );
         case "Page.getLayoutMetrics":
           return reply(msg, { cssContentSize: { height: 2400 } });
@@ -1312,6 +1322,184 @@ describe("a render past its deadline", () => {
     await expect(
       runner(fakeChromium({ pdf: big })).renderHtml(HTML),
     ).rejects.toBeInstanceOf(RenderOutputTooLargeError);
+  });
+});
+
+/**
+ * 2026-12-28: a report of thousands of pages of tables had loaded and was being
+ * printed when its time was up, and its visitor read that it was still
+ * loading and should lose its scripts.
+ */
+describe("what the time limit says a page was doing", () => {
+  const URL_JOB = { tool: "webpage-to-pdf", url: "https://public.example/" };
+  async function refusal(
+    page: Parameters<typeof fakeChromium>[0],
+    { tool, url } = { tool: "html-to-pdf", url: "" },
+  ) {
+    const chromium = createNativeChromiumPdfRunner(
+      { ...config, timeoutMs: 2_000 },
+      {
+        launch: fakeChromium(page).launch,
+        fs: fsStub(),
+        resolveOnPath: () => true,
+        network: publicNet,
+      },
+    );
+    const result = await createHtmlRenderProcessor({ chromium }).process({
+      tool,
+      options: url ? { url } : {},
+      inputs: url
+        ? []
+        : [
+            {
+              fileId: "f",
+              filename: "a.html",
+              contentType: "text/html",
+              bytes: HTML,
+            },
+          ],
+    });
+    if (result.ok) throw new Error("it was printed");
+    return result.error;
+  }
+  const PRINTING = { printTakesMs: 60_000 };
+  // The print is asked for, and Chromium holds it until the page has loaded.
+  const LOADING = { mainLoading: { from: 0, to: 1e9 } };
+
+  it("an uploaded page: loading or printing, and final either way", async () => {
+    const [loading, printing] = await Promise.all([
+      refusal(LOADING),
+      refusal(PRINTING),
+    ]);
+    expect(loading).toMatchObject({
+      retryable: false,
+      message: expect.stringMatching(
+        /still loading or running.*Remove scripts/,
+      ),
+    });
+    expect(printing).toMatchObject({
+      retryable: false,
+      message: expect.stringMatching(/had loaded.*still being printed.*Split/),
+    });
+    expect(printing.message).not.toMatch(/script/);
+  });
+
+  it("a webpage: tried again while it was loading, and not once it was printing", async () => {
+    const [loading, printing] = await Promise.all([
+      refusal(LOADING, URL_JOB),
+      refusal(PRINTING, URL_JOB),
+    ]);
+    expect(loading).toMatchObject({
+      retryable: true,
+      message: expect.stringMatching(/still loading or running script/),
+    });
+    expect(printing).toMatchObject({
+      retryable: false,
+      message: expect.stringMatching(/had loaded.*print version of the page/),
+    });
+  });
+});
+
+describe("a page too long to print with tags", () => {
+  const JOBS = {
+    "html-to-pdf": async (chromium: ReturnType<typeof runner>) =>
+      createHtmlRenderProcessor({ chromium }).process({
+        tool: "html-to-pdf",
+        options: {},
+        inputs: [
+          {
+            fileId: "f",
+            filename: "a.html",
+            contentType: "text/html",
+            bytes: HTML,
+          },
+        ],
+      }),
+    "webpage-to-pdf": async (chromium: ReturnType<typeof runner>) =>
+      createHtmlRenderProcessor({ chromium }).process({
+        tool: "webpage-to-pdf",
+        options: { url: "https://public.example/" },
+        inputs: [],
+      }),
+  };
+
+  it.each(Object.entries(JOBS))(
+    "%s: keeps them to the last element of the limit, and says so past it",
+    async (_, job) => {
+      const at = fakeChromium({ elements: MAX_TAGGED_ELEMENTS });
+      const past = fakeChromium({ elements: MAX_TAGGED_ELEMENTS + 1 });
+      const [kept, left] = [await job(runner(at)), await job(runner(past))];
+      const asked = (fake: typeof at) =>
+        fake.sent.find((m) => m.method === "Page.printToPDF")!.params;
+      expect(asked(at)).not.toHaveProperty("generateTaggedPDF");
+      expect(asked(past)).toMatchObject({ generateTaggedPDF: false });
+      if (!kept.ok || !left.ok) throw new Error("it was not printed");
+      expect(kept.results).toBeUndefined();
+      expect(sanitizeJobResults(left.results)).toEqual({
+        print: { untagged: true },
+      });
+    },
+  );
+});
+
+describe("the size of what is printed", () => {
+  const printed = printedPdf({ objects: printedObjects(200) });
+  const limited = (pdf: Uint8Array, maxOutputBytes: number) =>
+    createNativeChromiumPdfRunner(
+      { ...config, maxOutputBytes },
+      {
+        launch: fakeChromium({ pdf }).launch,
+        fs: fsStub(),
+        resolveOnPath: () => true,
+      },
+    ).renderHtml(HTML);
+
+  it("the limit is on the packed file, not on Chromium's own bytes", async () => {
+    const packed = await limited(printed, 1e6);
+    expect(packed.length).toBeLessThan(printed.length / 3);
+    expect(await limited(printed, packed.length)).toEqual(packed);
+    await expect(limited(printed, packed.length - 1)).rejects.toMatchObject({
+      name: "RenderOutputTooLargeError",
+      maxBytes: packed.length - 1,
+    });
+  });
+
+  it("Chromium's own bytes have a bound too, and the visitor reads the published one", async () => {
+    expect(HTML_RENDER_MAX_RAW_BYTES).toBeGreaterThan(
+      resolveNativeHtmlRenderConfig({}).maxOutputBytes,
+    );
+    const run = await runHtmlToPdf(HTML, {
+      chromium: {
+        renderHtml: async () => {
+          throw new RenderOutputTooLargeError(HTML_RENDER_MAX_RAW_BYTES);
+        },
+        renderUrl: async () => PDF,
+      },
+      limits: { maxOutputBytes: 100 * 2 ** 20 },
+    });
+    expect(run).toMatchObject({
+      kind: "over_budget",
+      message: expect.stringContaining("larger than 100 MB"),
+    });
+  });
+
+  it("stops reading a print past that bound", async () => {
+    // One piece that never ends, so only the bound can stop it.
+    const piece = Buffer.alloc(1 << 20).toString("base64");
+    let reads = 0;
+    const cdp = {
+      send: async (method: string) =>
+        method === "IO.read"
+          ? ((reads += 1), { data: piece, base64Encoded: true, eof: false })
+          : { stream: "H" },
+    } as unknown as Parameters<typeof printToPdf>[0];
+    await expect(
+      printToPdf(cdp, "S", {}, 5 << 20, {
+        isLoading: () => false,
+        spend: async () => {},
+      }),
+    ).rejects.toBeInstanceOf(RenderOutputTooLargeError);
+    expect(reads).toBe(6);
   });
 });
 

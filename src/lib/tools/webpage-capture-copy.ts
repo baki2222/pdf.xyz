@@ -44,7 +44,7 @@ export const WEBPAGE_STAMP_SENTENCE = `The PDF carries the page and nothing else
 
 /** Bookmarks from the headings, on every webpage render (`WEBPAGE_OUTLINE_PARAMS`). */
 export const WEBPAGE_OUTLINE_SENTENCE =
-  "The page's headings become the PDF's bookmarks, so a long page can be navigated from your PDF reader's bookmark panel.";
+  "The page's headings become the PDF's bookmarks, so a long page can be navigated from your PDF reader's bookmark panel. Only an extremely long page comes without them, and a note beside the download says so.";
 
 /** The privacy consequence of the stamp, for the retention answer. */
 export const WEBPAGE_STAMP_RETENTION_SENTENCE = `With ${STAMP} ticked, the address is also printed inside the PDF, and stays there in every copy you keep or share.`;
