@@ -194,6 +194,12 @@ describe("a number beside a Latin word", () => {
     ]);
   });
 
+  it("has no mark where the number has a letter itself", () => {
+    expect(sheetTexts(page(`${words} A4 USD`))).toEqual([
+      "\u2067A4 USD تاريخ التوقيع على العقد",
+    ]);
+  });
+
   it("is one with it where they touch", async () => {
     expect(await wordLines(page(`5G ${words}`))).toEqual([
       "‹تاريخ التوقيع على العقد ›5G",

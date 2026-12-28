@@ -314,17 +314,14 @@ function piecesOf(cell: readonly DrawnLetter[], side: BlockSide): Piece[] {
  * browser with the number at the right; both are read "500 USD".
  */
 function leadingNumbers(made: readonly Made[], texts: readonly string[]) {
-  const out = made.map(() => false);
-  for (let i = made.length - 2; i >= 0; i--) {
-    const [text, next] = [texts[i]!, texts[i + 1]!];
-    if (/\p{L}/u.test(text) || !/\p{Nd}/u.test(text)) continue;
+  return made.map(({ letters }, i) => {
+    const [text, next] = [texts[i]!, texts[i + 1]];
+    if (/\p{L}/u.test(text) || !/\p{Nd}/u.test(text)) return false;
+    if (next === undefined || !readsFromLeft(next)) return false;
     // "Windows 11, Office" goes on from the word before it.
-    if (i > 0 && readsFromLeft(texts[i - 1]!)) continue;
-    const isPhrase = out[i + 1] || readsFromLeft(next);
-    out[i] =
-      isPhrase && made[i + 1]!.letters[0]!.x0 > made[i]!.letters.at(-1)!.x0;
-  }
-  return out;
+    if (i > 0 && readsFromLeft(texts[i - 1]!)) return false;
+    return made[i + 1]!.letters[0]!.x0 > letters.at(-1)!.x0;
+  });
 }
 
 /** The words of one cell in reading order, `x` counted from the page's side. */

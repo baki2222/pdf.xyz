@@ -60,6 +60,23 @@ describe("runsBySide", () => {
     expect(marked("موقع www.example.com.")).toBe("‹موقع ›www.example.com‹.›");
   });
 
+  it("has a phrase whole that starts with a number and its letter", () => {
+    expect(marked("شبكة 5G Network هنا")).toBe("‹شبكة ›5G Network‹ هنا›");
+  });
+
+  it("gives a run the language of its own letters, before its paragraph's", () => {
+    const runs = ["العقد ", "חוזה", " 5"].map((text) => ({
+      text,
+      style: { bold: text === "חוזה" } as never,
+    }));
+    const page: PageReading = { fromRight: true, arabic: "ar-SA" };
+    expect(runsBySide(runs, true, page).map((r) => r.language)).toEqual([
+      "ar-SA",
+      "he-IL",
+      "ar-SA",
+    ]);
+  });
+
   it("in an English line has only the words from the right in, not their brackets", () => {
     expect(marked("The tenant (عقد إيجار) pays 5", false, LEFT)).toBe(
       "The tenant (‹عقد إيجار›) pays 5",
