@@ -426,6 +426,24 @@ describe("the owner password, typed under a restricted file's refusal", () => {
       }
     }, 60_000);
 
+  for (const slug of ["split-pdf", "remove-pages"] as const)
+    it(`${slug}: a file opened with its password can be changed for another`, async () => {
+      // organize-6, 2026-12-28. The page has no replace target here, so the
+      // way back is the tool's own drop box.
+      await ownerOpens(slug, AES256_NO_GRANT_FIXTURE);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Choose another PDF" }),
+      );
+      await waitFor(() =>
+        expect(screen.queryByText(OWNER_OPENED_NOTE[slug])).toBeNull(),
+      );
+      expect(
+        document.querySelector(
+          '[data-single-pdf-runner="empty"] input[type="file"]',
+        ),
+      ).not.toBeNull();
+    }, 60_000);
+
   it("the withheld message keeps labels that hold their own 'and' or 'or' apart", () => {
     const words = ownerWithheldMessage({
       print: true,

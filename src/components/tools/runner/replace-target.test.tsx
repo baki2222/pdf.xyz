@@ -213,6 +213,30 @@ describe("an open editor is its page's drop target", SLOW, () => {
     });
   });
 
+  it("Change file, beside the open file's name, opens the page's chooser, and the file chosen replaces it", async () => {
+    // organize-6, 2026-12-28: nothing in the tool offered another file.
+    const { container } = await openTool("rotate", "rotate-pdf", "Rotate PDF");
+    const button = screen.getByRole("button", { name: "Change file" });
+    expect(button.closest("[data-file-header]")?.textContent).toContain(
+      "first.pdf",
+    );
+    const chooser: HTMLInputElement[] = [];
+    vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (
+      this: HTMLInputElement,
+    ) {
+      chooser.push(this);
+    });
+    fireEvent.click(button);
+    await waitFor(() => expect(chooser).toHaveLength(1), { timeout: 5000 });
+    fireEvent.change(chooser[0]!, {
+      target: { files: [await pdfFile("second.pdf", 2)] },
+    });
+    await waitFor(() => expect(openName(container)).toContain("second.pdf"), {
+      timeout: 5000,
+    });
+    expect(openName(container)).not.toContain("first.pdf");
+  });
+
   it("a second PDF with the same name, size and date gets an editor of its own", async () => {
     // Until 2026-12-26 the editor was kept, with all that was set in it for
     // the first file, and in Verify PDF Signatures with its answer.

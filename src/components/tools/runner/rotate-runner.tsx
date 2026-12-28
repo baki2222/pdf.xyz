@@ -113,7 +113,12 @@ export function RotateRunner() {
   const [owned, setOwned] = useState<LoadedPdf | null>(null);
   if (owned)
     return (
-      <OwnedPdf pdf={owned} tool="rotate-pdf" toolName="Rotate PDF">
+      <OwnedPdf
+        pdf={owned}
+        tool="rotate-pdf"
+        toolName="Rotate PDF"
+        onReset={() => setOwned(null)}
+      >
         <RotateEditor pdf={owned} onReset={() => setOwned(null)} />
       </OwnedPdf>
     );

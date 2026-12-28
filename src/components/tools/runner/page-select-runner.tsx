@@ -129,7 +129,12 @@ export function PageSelectRunner({ mode }: { mode: Mode }) {
   const [owned, setOwned] = useState<LoadedPdf | null>(null);
   if (owned)
     return (
-      <OwnedPdf pdf={owned} tool={handoffSlug} toolName={toolName}>
+      <OwnedPdf
+        pdf={owned}
+        tool={handoffSlug}
+        toolName={toolName}
+        onReset={() => setOwned(null)}
+      >
         <PageSelectEditor
           pdf={owned}
           onReset={() => setOwned(null)}

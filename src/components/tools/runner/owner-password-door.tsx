@@ -47,7 +47,12 @@ export function OwnerPasswordDoor({
   const [owned, setOwned] = useState<LoadedPdf | null>(null);
   if (owned)
     return (
-      <OwnedPdf pdf={owned} tool={tool} toolName={toolName}>
+      <OwnedPdf
+        pdf={owned}
+        tool={tool}
+        toolName={toolName}
+        onReset={() => setOwned(null)}
+      >
         {editor(owned, () => setOwned(null))}
       </OwnedPdf>
     );
