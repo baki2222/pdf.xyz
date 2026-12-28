@@ -4168,7 +4168,13 @@ function TextEditor({
           (e.key === "Enter" && (e.ctrlKey || e.metaKey))
         ) {
           e.preventDefault();
-          onDone();
+          // Back to the pages, whose keys come next; losing the focus is what
+          // finishes the text. Else the focus went with the box.
+          const view = e.currentTarget.closest<HTMLElement>(
+            "[data-editor-viewport]",
+          );
+          if (view) view.focus({ preventScroll: true });
+          else onDone();
         }
       }}
       className="outline-accent absolute resize-none overflow-hidden border-0 bg-transparent p-0 outline-2 outline-offset-2 outline-dashed"

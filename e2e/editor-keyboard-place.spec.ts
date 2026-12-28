@@ -187,6 +187,7 @@ test("Enter with the Text tool opens a box to type in, in the middle", async ({
   await page.getByRole("button", { name: "Text", exact: true }).focus();
   await page.keyboard.press("Enter");
   await pagesView(page).focus();
+  await still(page);
   await page.keyboard.press("Enter");
   await page.keyboard.type("BY KEYS");
   await page.keyboard.press("Escape");
@@ -194,4 +195,11 @@ test("Enter with the Text tool opens a box to type in, in the middle", async ({
   await expect(box).toHaveCount(1);
   // The Enter that opened it is not a line of its text.
   await expect(box.locator("text")).toHaveText("BY KEYS");
+  // Escape leaves the focus on the pages, not at the top of the site.
+  await expect(pagesView(page)).toBeFocused();
+  const before = (await box.boundingBox())!;
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect
+    .poll(async () => (await box.boundingBox())!.y)
+    .toBeGreaterThan(before.y + 3);
 });
