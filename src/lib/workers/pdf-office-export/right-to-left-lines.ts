@@ -32,8 +32,19 @@ import {
   readsFromRight,
   type DrawnLetter,
 } from "../pdf-text/reading-letters";
+import {
+  NEXT_LINE_EM,
+  paragraphPlaces,
+  SAME_EDGE_EM,
+  signedAlone,
+  withJoint,
+  withLastSign,
+  withWholeNumbers,
+  type NumberSide,
+} from "../pdf-text/reading-numbers";
 import { TooMuchWork, Work } from "../pdf-text/reading-lines";
 import { arabicLanguage } from "./docx-direction";
+import { markNumbers, withMovedSigns } from "./slide-numbers";
 import type { ScannedRun } from "./page-scan";
 
 type Style = Omit<ScannedRun, "text">;
@@ -746,6 +757,15 @@ class WordEnds {
   }
 }
 
+/**
+ * A digit and the sign that it touches. Word paints the space before a number
+ * inside it, over its hyphen: "15-01-2027" is no "15 -01 -2027".
+ */
+const NUMBER_SIGN = /^[-+#$€£₪%±]$/;
+const isInNumber = (a: string, b: string) =>
+  (NUMBER_SIGN.test(a) && /^[-+#$€£₪%±\p{Nd}]$/u.test(b)) ||
+  (NUMBER_SIGN.test(b) && /^\p{Nd}$/u.test(a));
+
 /** A row's letters as painted, with a space where there is one. */
 function drawnRow<G extends PaintedGlyph>(
   { pieces, base }: Row<G>,
@@ -771,6 +791,7 @@ function drawnRow<G extends PaintedGlyph>(
         widths.length === 0 &&
         gap > -PAINTED_SPACE_EM * em &&
         !!before?.glyph &&
+        !isInNumber(before.text, text) &&
         spaces.isPainted(before, letter);
       const painted = isBetween ? 1 : widths.length;
       const parts = !!before && besides(before.kind) !== besides(kindIn(text));
@@ -1057,13 +1078,11 @@ const flowLine = (words: readonly string[]) =>
  * ".1" in a list, ".2027" where a line ends.
  */
 const NUMBER_FROM_RIGHT = /^[.,:;!?()[\]]+\p{Nd}+(?:[.,:/-]\p{Nd}+)*$/u;
-/** Lines of one paragraph are no further apart than this, in ems. */
-const NEXT_LINE_EM = 2.2;
-/** Two lines end at one edge, in ems. */
-const SAME_EDGE_EM = 0.3;
+/** And a number with its sign at its right: "500-", "234 11 966+". */
+const SIGN_FROM_RIGHT = /^[\p{Nd}$€£₪][\p{Nd}.,:/$€£₪% -]*[-+\u2212]$/u;
 
 /** A row that is to be read, and where it stands. */
-interface Reading<G> {
+interface Reading<G> extends Omit<NumberSide, "arabic"> {
   drawn: Placed<G>[];
   text: string;
   base: number;
@@ -1102,18 +1121,50 @@ function followLineAbove<G>(readings: Reading<G>[], work: Work): void {
   });
 }
 
+/**
+ * Which lines start a paragraph and which go on below, for the lines that
+ * start at the right (`../pdf-text/reading-numbers`).
+ */
+function paragraphLines<G>(
+  readings: readonly Reading<G>[],
+  byUnicode: boolean,
+  work: Work,
+): void {
+  const own = readings.filter((line) => line.fromRight);
+  const places = paragraphPlaces(
+    own.map(({ drawn, base, em }) => {
+      let from = drawn.length - 1;
+      while (from > 0 && drawn[from - 1]!.kind !== "space") from -= 1;
+      const { x1 } = drawn.at(-1)!;
+      const isNumbered = drawn.slice(from).some((l) => l.kind === "digit");
+      const word = x1 - drawn[from]!.x0;
+      return { x0: drawn[0]!.x0, x1, base, em, word, isNumbered };
+    }),
+    (steps) => work.spend(steps),
+  );
+  own.forEach((line, i) => {
+    line.starts = byUnicode && places[i]!.starts;
+    line.wraps = places[i]!.wraps;
+  });
+}
+
 /** The letters of `line` in reading order. */
 function lettersRead<G>(
-  { drawn, text, startsInSpace }: Reading<G>,
+  { drawn, text, startsInSpace, starts, wraps }: Reading<G>,
   fromRight: boolean,
 ): Placed<G>[] {
-  const line = withMovedSpaces(drawn, fromRight, startsInSpace);
+  if (fromRight && signedAlone(text) === "signFirst")
+    return [drawn.at(-1)!, ...drawn.slice(0, -1)];
+  const arabic = ARABIC_LETTERS.test(text);
+  let line = withMovedSpaces(drawn, fromRight, startsInSpace);
+  if (fromRight) {
+    const side = { arabic, starts: !!starts, wraps: !!wraps };
+    line = withWholeNumbers(withLastSign(line, side), side);
+  }
   return withCommasBeforeSpaces(
-    inReadingOrder(
-      withOwnSigns(line, fromRight),
-      fromRight,
-      ARABIC_LETTERS.test(text),
-    ).flatMap((piece) => piece.letters as Placed<G>[]),
+    inReadingOrder(withOwnSigns(line, fromRight), fromRight, arabic).flatMap(
+      (piece) => piece.letters.map(withJoint) as Placed<G>[],
+    ),
   );
 }
 
@@ -1270,14 +1321,16 @@ function roomAfter<G>(drawn: readonly Placed<G>[]): Map<G, number> {
 
 /** The runs of a line in reading order. */
 function runsOf<G extends PaintedGlyph>(
-  letters: readonly Placed<G>[],
+  read: readonly Placed<G>[],
   drawn: readonly Placed<G>[],
   fromRight: boolean,
   keyOf: (style: Style) => string,
   language: string,
 ): ScannedRun[] {
   const extra = roomAfter(drawn);
+  const letters = fromRight ? withMovedSigns(read) : read;
   const left = drawnFromLeft(letters, fromRight);
+  if (fromRight) markNumbers(letters, left, language);
   const runs: ScannedRun[] = [];
   const added: number[] = [];
   let open = "";
@@ -1330,12 +1383,13 @@ function runsOf<G extends PaintedGlyph>(
  * reading order; null when there is none, and when the page takes more than
  * `looks` to read: it then stays as the page reader has it. `lines` are the
  * page reader's, in the order they are painted; `keyOf` tells two styles
- * apart.
+ * apart. `byUnicode`: see `drawsByUnicode`.
  */
 export function rightToLeftLines<G extends PaintedGlyph>(
   lines: readonly (readonly G[])[],
   keyOf: (style: Style) => string,
   looks = PAGE_LOOKS,
+  byUnicode = false,
 ): ReadLines<G> | null {
   if (!lines.some((glyphs) => glyphs.some((g) => readsFromRight(g.unicode))))
     return null;
@@ -1380,10 +1434,14 @@ export function rightToLeftLines<G extends PaintedGlyph>(
     for (const row of rows)
       if (row.drawn.some((l) => l.kind === "right"))
         readings.push({ ...row, fromRight: isFromRight(row.text, page) });
-      else if (page && NUMBER_FROM_RIGHT.test(row.text))
+      else if (
+        page &&
+        (NUMBER_FROM_RIGHT.test(row.text) || SIGN_FROM_RIGHT.test(row.text))
+      )
         readings.push({ ...row, fromRight: true });
     followLineAbove(readings, work);
     lookAgain(readings, rows, page);
+    paragraphLines(readings, byUnicode, work);
   } catch (error) {
     if (error instanceof TooMuchWork) return null;
     throw error;

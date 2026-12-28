@@ -11,6 +11,7 @@ import { flowPageText, type PdfFlowText } from "../pdf-text/flow";
 import type { FlowWithTables } from "../pdf-text/ruled-flow";
 import {
   mostFromRight,
+  type ReadCell,
   rightToLeftBookView,
   SheetStyles,
   STYLES_CONTENT_TYPE_OVERRIDE,
@@ -39,6 +40,8 @@ import {
   rethrowIfAttemptAbort,
   type RunControl,
 } from "../attempt-abort";
+import { withLamAlefs } from "./docx-lam-alef";
+import { readMarkedCell } from "../pdf-text/sheet-marks";
 import { gridOf, layoutGrid, type Segment } from "./layout-grid";
 import {
   PageScanDecodeBudgetError,
@@ -258,9 +261,18 @@ async function xlsx(
   pages: readonly SheetTextPage[],
   options: PdfToExcelRenderOptions = {},
 ): Promise<Uint8Array> {
+  const rowsOf = ({
+    turned,
+    text,
+  }: SheetTextPage): (string | ReadCell | null)[][] =>
+    turned
+      ? gridOf(turned.lines, true).map((row) =>
+          row.map((cell) => (cell ? readMarkedCell(cell) : null)),
+        )
+      : layoutGrid(text);
   const read = pages.map((page) => ({
     name: pageSheetName(page.pageNumber),
-    rows: page.turned ? gridOf(page.turned.lines, true) : layoutGrid(page.text),
+    rows: rowsOf(page),
     rightToLeft: page.turned?.rightToLeft === true,
   }));
   const parts = options.sheetPerPage
@@ -669,7 +681,7 @@ async function wordWithDrawnTables(
   );
   if (rules.size === 0 || !readTables) return { none: true };
   try {
-    const flow = await readTables(rules);
+    const flow = withLamAlefs(await readTables(rules), scan);
     const count = flow.pages.reduce(
       (n, { tables }) =>
         n + (tables ?? []).filter((row) => row?.ruled?.row === 0).length,
@@ -707,11 +719,12 @@ async function wordWithDrawnTables(
 
 /** The document of the words alone, what does not fit left out step by step. */
 async function wordOfWords(
-  flow: PdfFlowText,
+  words: PdfFlowText,
   scan: PdfPageScan,
   write: DocxWriter,
   maxOutput: number | undefined,
 ): Promise<WrittenWord> {
+  const flow = withLamAlefs(words, scan);
   let doc = docxDocumentOf(flow, scan);
   let { bytes: output, plan } = await write(doc);
   // Where each paragraph stands (`./docx-placement`, 2026-12-26) costs bytes

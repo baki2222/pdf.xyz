@@ -10,6 +10,8 @@ export type PaintedStyle = PaintedGlyph["run"];
 export interface PaintedPage {
   name: string;
   typed: string[];
+  /** It is from a program that draws numbers as Unicode has them. */
+  byUnicode: boolean;
   lines: PaintedGlyph[][];
 }
 
@@ -29,10 +31,11 @@ export function paintedPages(): PaintedPage[] {
   return readdirSync(DIR)
     .filter((file) => file.endsWith(SUFFIX))
     .map((file) => {
-      const { typed, styles, lines } = JSON.parse(
+      const { typed, styles, lines, byUnicode } = JSON.parse(
         readFileSync(path.join(DIR, file), "utf8"),
       ) as {
         typed: string[];
+        byUnicode?: boolean;
         styles: Partial<PaintedStyle>[];
         lines: [number, number, number, ...(string | number)[]][][];
       };
@@ -40,6 +43,7 @@ export function paintedPages(): PaintedPage[] {
       return {
         name: file.slice(0, -SUFFIX.length),
         typed,
+        byUnicode: byUnicode === true,
         lines: lines.map((parts) =>
           parts.flatMap(([oy, size, style, ...letters]) => {
             op += 1;

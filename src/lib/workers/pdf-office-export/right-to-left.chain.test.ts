@@ -20,6 +20,7 @@ import {
 
 type Paragraph = Extract<DocxBodyBlock, { kind: "p" }>;
 type Table = Extract<DocxBodyBlock, { kind: "tbl" }>;
+const BY_PLACE = /^Windows 11, Office 365 /;
 const RIGHT = /[\u0590-\u08ff]/;
 const RIGHT_LETTER = /(?=\p{L})[\u0590-\u08ff]/u;
 const ARIAL = "Arial,Arial,Arial";
@@ -92,7 +93,10 @@ describe("the Word file of a page that reads from the right", () => {
         expect(p.bidi, text).toBe(true);
         sided += 1;
       }
-      if (left.length > right.length) expect(p.bidi, text).toBeUndefined();
+      // One by its place, until 2026-12-28 from the left: the page has
+      // "ועוד" of "Windows 11, Office 365 ועוד" at its left end.
+      if (left.length > right.length)
+        expect(p.bidi, text).toBe(BY_PLACE.test(text) ? true : undefined);
       // Every letter from the right, and no Latin one, is in such a run.
       for (const run of p.runs) {
         if (RIGHT_LETTER.test(run.text)) expect(run.rtl, run.text).toBe(true);
@@ -202,10 +206,16 @@ describe("a drawn table on such a page", () => {
         .lines.flatMap(({ box }) => [box[0], box[2]])
         .sort((a, b) => a - b);
       const width = table!.gridCols.reduce((s, w) => s + w, 0) / 20;
-      expect(width, name).toBeCloseTo(xs.at(-1)! - xs[0]!, -0.5);
       const pageWidth = Number(
         /<page width="([\d.]+)"/.exec(rightToLeftPage(name).xhtml)![1],
       );
+      const drawnWidth = xs.at(-1)! - xs[0]!;
+      // One as wide as the page is made to fit between Word's least margins.
+      if (drawnWidth > pageWidth - 36) {
+        expect(width, name).toBeCloseTo(pageWidth - 36, -0.5);
+        continue;
+      }
+      expect(width, name).toBeCloseTo(drawnWidth, -0.5);
       const white = table!.cellMargins!.right!;
       const from = (structure.textRight! + table!.indent! - white) / 20;
       expect(Math.abs(pageWidth - xs.at(-1)! - from), name).toBeLessThan(2);

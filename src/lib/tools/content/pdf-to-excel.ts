@@ -3,6 +3,7 @@ import {
   INDIC_WORDS,
   INDIC_WORDS_ELSEWHERE,
 } from "@/lib/tools/indic-words-copy";
+import { RIGHT_TO_LEFT_NUMBERS } from "@/lib/tools/right-to-left-slides-copy";
 import { PDF_OPEN_PASSWORD_LABEL } from "@/lib/jobs/pdf-open-password";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { MAX_LISTED_PAGES } from "@/lib/jobs/office-export-results";
@@ -63,6 +64,9 @@ import { workerBatchPageSentence } from "@/lib/batch/worker-copy";
  *    amounts in Arabic and Persian digits are numbers. Until then its last
  *    column came first, with every word back to front, and the page did not
  *    say so.
+ *  - ADDED 2026-12-28 (pdf-text/sheet-marks.ts): a cell starts at the side its
+ *    text is read from, and a number that Excel would draw otherwise than the
+ *    page has hidden marks, which a search in Excel does see.
  *  - src/lib/workers/table-extract/engine.ts — Extract Tables finds every
  *    table region on a page (several per page), for the comparison FAQ.
  *
@@ -150,7 +154,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Will my table's rows and columns line up?",
-      a: `Usually, when the rows line up on the page. Each value goes in the column it sits in, so a blank cell stays blank and the values after it stay under their own headings. A cell whose text wraps onto a second printed line gives you two rows, and two columns printed one space apart stay in a single cell. ${XLSX_MERGE_CAVEAT} On a page in Arabic, Hebrew, Persian or Urdu, the rightmost column comes first and the sheet opens from the right. In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign often stands on the wrong letter or a word comes out in two parts. On a line that mixes these languages with English or numbers, a part can stand in the wrong place. ${INDIC_WORDS} ${INDIC_WORDS_ELSEWHERE}`,
+      a: `Usually, when the rows line up on the page. Each value goes in the column it sits in, so a blank cell stays blank and the values after it stay under their own headings. A cell whose text wraps onto a second printed line gives you two rows, and two columns printed one space apart stay in a single cell. ${XLSX_MERGE_CAVEAT} On a page in Arabic, Hebrew, Persian or Urdu, the rightmost column comes first and the sheet opens from the right. In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign often stands on the wrong letter or a word comes out in two parts. ${RIGHT_TO_LEFT_NUMBERS} To hold it there, a cell can have an invisible mark inside or beside such a number, and a search for the whole number then misses it. On a line that mixes these languages with English or numbers, a part can stand in the wrong place. ${INDIC_WORDS} ${INDIC_WORDS_ELSEWHERE}`,
     },
     {
       q: "Will SUM work on my numbers?",

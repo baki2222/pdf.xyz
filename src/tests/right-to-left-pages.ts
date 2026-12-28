@@ -30,6 +30,13 @@ export interface RightToLeftPage {
   rules: ReadonlyMap<number, PageRules>;
 }
 
+/** What each writes as its Producer: a recording's own `<meta>` is cut out. */
+const PRODUCER: Record<RightToLeftPage["madeBy"], string> = {
+  Chrome: "Skia/PDF m149",
+  Word: "Microsoft® Word for Microsoft 365",
+  LibreOffice: "LibreOffice 7.4",
+};
+
 const read = (file: string) => readFileSync(path.join(FOLDER, file), "utf8");
 
 export function rightToLeftPages(): RightToLeftPage[] {
@@ -48,7 +55,10 @@ export function rightToLeftPages(): RightToLeftPage[] {
     return {
       name,
       ...about[name]!,
-      xhtml: read(name + RECORDING),
+      xhtml: read(name + RECORDING).replace(
+        "</title>\n",
+        `$&<meta name="Producer" content="${PRODUCER[about[name]!.madeBy]}"/>\n`,
+      ),
       layout: read(`${name}.layout.txt`),
       rules: new Map(
         existsSync(path.join(FOLDER, lines))

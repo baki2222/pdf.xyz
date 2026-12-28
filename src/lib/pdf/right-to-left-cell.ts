@@ -10,35 +10,32 @@ import {
   facingBrackets,
   piecesFromLeft,
   piecesFromRight,
-  type DrawnLetter,
 } from "@/lib/workers/pdf-text/reading-letters";
+import {
+  apart,
+  signedAlone,
+  withJoint,
+  withLastSign,
+  withWholeNumbers,
+  type NumberLetter,
+  type NumberSide,
+} from "@/lib/workers/pdf-text/reading-numbers";
 
 /** A letter with what it was drawn by. */
-export interface Drawn extends DrawnLetter {
+export interface Drawn extends NumberLetter {
   item: number;
   /** When its item was drawn, among those of its line. */
   nth: number;
   /** Its item says that a space stands there. */
   spaceLeft?: boolean;
   spaceRight?: boolean;
-  /** The sign it is, while it is kept from joining two numbers. */
-  joint?: string;
 }
 
 /** The side a cell starts at, and whether its line has Arabic letters. */
-export interface Side {
+export interface Side extends NumberSide {
   fromRight: boolean;
-  arabic: boolean;
-  /** Its first word starts a paragraph: no line above goes on into it. */
-  starts?: boolean;
-  /** Its paragraph goes on in the line below. */
-  wraps?: boolean;
 }
 
-/** An amount with its sign in front, drawn as it is read: "-1,200.00". */
-const SIGNED = /^[-+\u2212][\p{Nd}$€£₪][^\p{L}]*[\p{Nd}%]$/u;
-/** One by itself in its cell, its sign at the side the cell starts at. */
-const SIGN_AT_START = /^[\p{Nd}$€£₪][^\p{L}\s]*[-+\u2212]$/u;
 /** A sentence's sign that a program drew at the wrong end of its line. */
 const SIGN_FIRST = /^[.,:;!?؟۔،]$/u;
 
@@ -58,12 +55,6 @@ const ARABIC_DIGIT = /^[\u0660-\u0669]$/;
 const LEADER = /^[.…·]$/;
 /** So many of these in a row lead from a title to its page. */
 const LEADERS = 4;
-const NO_JOINT = "\u0000";
-const apart = (letter: Drawn): Drawn => ({
-  ...letter,
-  text: NO_JOINT,
-  joint: letter.text,
-});
 
 /**
  * `letters` with the signs that belong to no number kept from joining one.
@@ -109,74 +100,6 @@ function withSignsApart(letters: readonly Drawn[]): Drawn[] {
   return out;
 }
 
-/** The digits that a browser draws as European ones: Persian ones are too. */
-const PLAIN_DIGIT = /^[0-9\u06f0-\u06f9]$/;
-/** What goes with a number that it touches, on either side. */
-const WITH_NUMBER = /^[$€£₪%\u066a#±]$/;
-const IN_NUMBER = /^[-+.,:/]$/;
-const NUMBER_ALONE = /^[-+\u2212.,:/$€£₪%\u066a#±0-9\u06f0-\u06f9]+$/;
-
-/**
- * `letters` with the signs that one number has in it read as digits: they stay
- * where they are drawn. At the start of an Arabic paragraph those are all the
- * signs between two digits, so "2027-01-15" there is no "15-01-2027"; after an
- * Arabic word, and where a line goes on from the one above, a hyphen parts the
- * two. In Hebrew only "#45" and "±5" need it: the rest is one number anyway.
- */
-function withWholeNumbers(
-  letters: readonly Drawn[],
-  { arabic, starts }: Side,
-): Drawn[] {
-  const isDigit = (l: Drawn | undefined) => PLAIN_DIGIT.test(l?.text ?? "");
-  const out = [...letters];
-  const take = (i: number) => (out[i] = { ...letters[i]!, kind: "digit" });
-  if (!arabic) {
-    letters.forEach((l, i) => {
-      if (/^[#±]$/.test(l.text) && isDigit(letters[i + 1])) take(i);
-    });
-    return out;
-  }
-  let from = letters.length;
-  while (from > 0 && letters[from - 1]!.kind !== "space") from -= 1;
-  const word = letters.slice(from);
-  if (!starts || !NUMBER_ALONE.test(word.map((l) => l.text).join("")))
-    return out;
-  let first = letters.length;
-  let last = -1;
-  for (let i = from; i < letters.length; i++) {
-    if (!isDigit(letters[i])) continue;
-    first = Math.min(first, i);
-    last = i;
-  }
-  if (last < 0) return out;
-  while (first > from && WITH_NUMBER.test(letters[first - 1]!.text)) first -= 1;
-  while (WITH_NUMBER.test(letters[last + 1]?.text ?? "")) last += 1;
-  for (let i = first; i <= last; i++)
-    if (WITH_NUMBER.test(letters[i]!.text) || IN_NUMBER.test(letters[i]!.text))
-      take(i);
-  return out;
-}
-
-/** "500-" at the left end of a line, and what comes after it. */
-const SIGNED_AT_END = /^[$€£₪]?\p{Nd}[\p{Nd}.,:/]*[%$€£₪]?[-+\u2212](?= )/u;
-
-/**
- * The sign at the right of the last number of a line was typed before it: one
- * typed after it is drawn at its left. Only a Hebrew line that broke at a
- * hyphen, "03-" and the rest below, is drawn so too.
- */
-function withLastSign(
-  letters: readonly Drawn[],
-  { arabic, wraps }: Side,
-): readonly Drawn[] {
-  if (!arabic && wraps) return letters;
-  const text = letters.map((l) => (l.text.length === 1 ? l.text : "x"));
-  const sign = (SIGNED_AT_END.exec(text.join(""))?.[0].length ?? 0) - 1;
-  return sign < 0
-    ? letters
-    : letters.map((l, i) => (i === sign ? apart(l) : l));
-}
-
 /** "37.5\u00b0" as the page shows it: the sign goes with its number. */
 function withDegrees(letters: readonly Drawn[]): Drawn[] {
   const out: Drawn[] = [];
@@ -192,9 +115,6 @@ function withDegrees(letters: readonly Drawn[]): Drawn[] {
   }
   return out;
 }
-
-const withJoint = (letter: Drawn): Drawn =>
-  letter.joint ? { ...letter, text: letter.joint } : letter;
 
 /** "<" and ">" that open and close the wrong way round. */
 function facingAngles(letters: Drawn[]): Drawn[] {
@@ -306,7 +226,8 @@ export function readCell(
 ): Drawn[] {
   const { fromRight, arabic } = side;
   const text = drawn.map((l) => l.text).join("");
-  if (SIGNED.test(text)) return [...drawn];
+  const alone = signedAlone(text);
+  if (alone === "asDrawn") return [...drawn];
   if (
     PERSIAN_ALONE.test(text) &&
     drawn.every((l, i) => i === 0 || drawn[i - 1]!.nth <= l.nth)
@@ -319,7 +240,7 @@ export function readCell(
   }
   const letters = withSignsApart(withDegrees(drawn));
   if (!fromRight) return readFromLeft(letters, arabic).map(withJoint);
-  if (SIGN_AT_START.test(text) && letters.every((l) => !l.joint))
+  if (alone === "signFirst" && letters.every((l) => !l.joint))
     return [drawn.at(-1)!, ...drawn.slice(0, -1)];
   const whole = withWholeNumbers(withLastSign(letters, side), side);
   const read = closingBracket(

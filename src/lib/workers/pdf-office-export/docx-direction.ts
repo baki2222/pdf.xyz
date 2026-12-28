@@ -16,6 +16,8 @@
  * the layout calls left and right is right for it as it is. Only a paragraph
  * that runs against its table is told the other side ({@link alignIn}).
  */
+import { drawnNumber } from "../pdf-text/drawn-numbers";
+import type { FlowPiece } from "../pdf-text/flow";
 import type { DocxStyledRun } from "./docx-layout";
 
 /** How a page that was put in reading order reads. */
@@ -31,9 +33,11 @@ const RIGHT =
 const HAS_RIGHT = new RegExp(`(?=\\p{L})[${RIGHT}]`, "u");
 const HAS_LEFT = new RegExp(`(?![${RIGHT}])\\p{L}`, "u");
 const LEFT = `(?:(?![${RIGHT}])\\p{L})`;
+/** A number that touches the Latin word after it: "5G", "1.5kg". */
+const TOUCHING = "(?<![.,])[0-9]+(?:[.,][0-9]+)*";
 /** A Latin phrase ("Smart City 2030"), or a number with a slash in it. */
 const AGAINST = new RegExp(
-  `(?<![\\p{L}\\p{N}])${LEFT}[^${RIGHT}\\t\\n]*(?:${LEFT}|[\\p{N})])|${LEFT}|(?<!\\p{Nd})\\p{Nd}+(?:/\\p{Nd}+)+`,
+  `(?<![\\p{L}\\p{N}])(?:${TOUCHING})?${LEFT}[^${RIGHT}\\t\\n]*(?:${LEFT}|[\\p{N})])|(?<!\\p{N})${TOUCHING}${LEFT}|${LEFT}|(?<!\\p{Nd})\\p{Nd}+(?:/\\p{Nd}+)+`,
   "gu",
 );
 /** Words from the right in a line that runs from the left. */
@@ -94,24 +98,61 @@ function rightParts(text: string, fromRight: boolean): [number, number][] {
   return out;
 }
 
+/**
+ * A word of a page as runs. A number with signs is cut where the page draws
+ * its parts from the right (`../pdf-text/drawn-numbers`): Word draws a run
+ * from the left as its letters stand, and one from the right by the signs in
+ * it, the language and the place in the line (measured in Word 16).
+ */
+export function numberRuns(
+  { text, drawn }: FlowPiece,
+  style: DocxStyledRun["style"],
+  before?: FlowPiece,
+): DocxStyledRun[] {
+  // "500 USD" that the page draws so is one phrase from the left.
+  if (before?.drawn?.leads) return [{ text, style, way: "left" }];
+  if (drawn?.leads) {
+    const at = text.search(/[^\s()[\]{}.,:;]/u);
+    return [
+      { text: text.slice(0, at), style },
+      { text: text.slice(at), style, way: "left" as const },
+    ].filter((run) => run.text !== "");
+  }
+  const found = drawn?.fromRight ? drawnNumber(text, drawn.text) : null;
+  if (!found) return [{ text, style }];
+  const out: DocxStyledRun[] = [{ text: text.slice(0, found.from), style }];
+  for (const part of found.parts)
+    out.push({ text: part.text, style, way: part.isNumber ? "left" : "right" });
+  out.push({ text: text.slice(found.to), style });
+  return out.filter((run) => run.text !== "");
+}
+
 /** Word's "no language": numbers are then drawn as in a text without letters. */
 const NO_LANGUAGE = "x-none";
 
+/** The language that the letters of `text` show, and null without any. */
+function lettersLanguage(
+  text: string,
+  page: PageReading,
+): string | undefined | null {
+  if (ARABIC.test(text)) return page.arabic;
+  if (HEBREW.test(text)) return "he-IL";
+  return HAS_RIGHT.test(text) ? undefined : null;
+}
+
 /**
- * The language of a run from the right in `paragraph`. A run of digits has its
- * paragraph's, for Word draws signs between digits by it: "03-1234567" is
+ * The language of a run from the right in a paragraph that shows `paragraph`
+ * (it can have thousands of runs). A run of digits has its paragraph's, for Word draws signs between digits by it: "03-1234567" is
  * "1234567-03" in Arabic text and not in Hebrew, nor in a cell of its own.
  * Without a language Word takes Arabic.
  */
 function languageOf(
   text: string,
-  paragraph: string,
+  paragraph: string | undefined | null,
   page: PageReading,
 ): string | undefined {
-  const letters = HAS_RIGHT.test(text) ? text : paragraph;
-  if (ARABIC.test(letters)) return page.arabic;
-  if (HEBREW.test(letters)) return "he-IL";
-  return HAS_RIGHT.test(letters) ? undefined : NO_LANGUAGE;
+  const own = HAS_RIGHT.test(text) ? lettersLanguage(text, page) : paragraph;
+  return own === null ? NO_LANGUAGE : own;
 }
 
 /**
@@ -125,6 +166,7 @@ export function runsBySide(
 ): DocxStyledRun[] {
   const paragraph = runs.map((r) => r.text).join("");
   const parts = rightParts(paragraph, fromRight);
+  const shown = lettersLanguage(paragraph, page);
   const out: DocxStyledRun[] = [];
   let start = 0;
   let k = 0;
@@ -135,10 +177,10 @@ export function runsBySide(
     while (at < end) {
       while (k < parts.length && parts[k]![1] <= at) k += 1;
       const [from, to] = parts[k] ?? [Infinity, Infinity];
-      const right = from <= at;
-      const next = Math.min(end, right ? to : from);
+      const right = from <= at && !(fromRight && run.way === "left");
+      const next = Math.min(end, from <= at ? to : from);
       const text = run.text.slice(at - start, next - start);
-      const language = right ? languageOf(text, paragraph, page) : undefined;
+      const language = right ? languageOf(text, shown, page) : undefined;
       out.push({
         ...run,
         text,

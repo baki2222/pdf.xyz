@@ -16,6 +16,7 @@ const ts = createRequire(import.meta.url)("typescript") as typeof TS;
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const SCRIPT = "worker:svg-to-pdf-proof";
+const FILE = "scripts/worker-svg-to-pdf-proof.ts";
 
 function walk(node: TS.Node, visit: (n: TS.Node) => void): void {
   visit(node);
@@ -34,8 +35,8 @@ describe("the in-image SVG to PDF proof runs, from the workflow to the call", ()
     expect(runLines.some((l) => l.endsWith("pnpm worker:epub-proof"))).toBe(
       true,
     );
-    expect(runLines.filter((l) => l.endsWith(`pnpm ${SCRIPT}`))).toEqual([
-      `docker run --rm --network none pdfxyz-worker:ci pnpm ${SCRIPT}`,
+    expect(runLines.filter((l) => l.includes("svg-to-pdf-proof"))).toEqual([
+      `docker run --rm --network none pdfxyz-worker:ci node --import tsx ${FILE}`,
     ]);
   });
 
@@ -44,7 +45,7 @@ describe("the in-image SVG to PDF proof runs, from the workflow to the call", ()
       scripts: Record<string, string>;
     };
     const target = /^tsx (\S+\.ts)$/.exec(pkg.scripts[SCRIPT] ?? "")?.[1];
-    expect(target, `${SCRIPT} must run a .ts file with tsx`).toBeDefined();
+    expect(target, `${SCRIPT} runs what the workflow runs`).toBe(FILE);
     expect(existsSync(path.join(ROOT, target!))).toBe(true);
     const file = parse(target!);
 

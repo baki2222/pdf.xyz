@@ -13,6 +13,7 @@
 import type { FlowBox, FlowPiece, PdfFlowText, PdfFlowTextPage } from "./flow";
 import { inTurns } from "../breathe";
 import type { PdfFlowLayout } from "./parse";
+import { drawsByUnicode } from "./reading-numbers";
 import { readingPage } from "./reading-side";
 import type { PageRules } from "./ruled";
 import { flowWithTables, type FlowWithTables } from "./ruled-flow";
@@ -79,8 +80,9 @@ function* turnPages(
 ): Generator<void, { layout: PdfFlowLayout; turned: Turned }> {
   const turned = new Map<number, number | null>();
   const pages = [];
+  const program = { byUnicode: drawsByUnicode(layout.producer) };
   for (const page of layout.pages) {
-    const read = readingPage(page);
+    const read = readingPage(page, undefined, undefined, program);
     if (read.page !== page) turned.set(page.pageNumber, read.mirror);
     pages.push(read.page);
     yield;

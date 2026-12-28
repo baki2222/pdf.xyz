@@ -241,7 +241,8 @@ function textParagraph(block: DocxTextBlock): string {
       : null;
   const { reading } = block;
   const fromRight =
-    reading !== undefined && startsAtRight(block.cells.join(" "), reading);
+    block.fromRight ??
+    (reading !== undefined && startsAtRight(block.cells.join(" "), reading));
   const cells = block.cells.map((cell, c) => {
     const runs = block.runs?.[c] ?? [{ text: cell, style: whole }];
     return reading ? runsBySide(runs, fromRight, reading) : runs;

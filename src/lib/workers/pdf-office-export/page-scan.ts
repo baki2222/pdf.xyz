@@ -170,6 +170,8 @@ import {
   type DecodedImage,
 } from "./picture-pixels";
 import { readsFromRight } from "../pdf-text/reading-letters";
+import { drawsByUnicode } from "../pdf-text/reading-numbers";
+import { isLamAlef, type LineShape } from "./docx-lam-alef";
 import { rightToLeftLines, type ReadLine } from "./right-to-left-lines";
 import { layersHide, splitLayers } from "./split-layer";
 import { scanWords, type ScanWords } from "./scan-words";
@@ -264,6 +266,11 @@ export interface ScannedTextLine extends Placement {
   firstPiece?: number;
   /** Something small is painted just left of the line, as a list's bullet is. */
   marked?: boolean;
+  /**
+   * PDF to Word only: the shapes of a line that has a lam and its alef in one
+   * (`./docx-lam-alef`). Absent from every other line.
+   */
+  shapes?: LineShape[];
   /**
    * PowerPoint's scan only: the line starts at the right, and its runs are in
    * the order they are read in (`./right-to-left-lines`).
@@ -1500,6 +1507,8 @@ function walkPage(
   words?: ScanWords | null,
   /** What the file says of its Type 3 fonts (`@/lib/pdf/own-unit-facts`). */
   factsOf: ReturnType<typeof ownFacts> = () => ({}),
+  /** Who drew it draws numbers as Unicode has them (`drawsByUnicode`). */
+  byUnicode = false,
 ): Element[] {
   const { OPS } = pdfjs;
   const lookOf = ownLooks(OPS, ol);
@@ -2262,6 +2271,12 @@ function walkPage(
       done.runs = read.runs;
       if (read.fromRight) done.fromRight = true;
     }
+    if (expandMerged && line.glyphs.some(({ g }) => isLamAlef(g.unicode)))
+      done.shapes = line.glyphs.map(({ g }) => [
+        g.ox + (g.advance / 2) * g.dx + 0.3 * g.size * g.dy,
+        g.oy + (g.advance / 2) * g.dy - 0.3 * g.size * g.dx,
+        g.unicode,
+      ]);
     const corners = [
       [done.x, done.y],
       [done.x + done.width, done.y + done.height],
@@ -2294,6 +2309,8 @@ function walkPage(
     : rightToLeftLines(
         lines.map((l) => l.glyphs.map(({ g }) => g)),
         runKey,
+        undefined,
+        byUnicode,
       );
   for (const other of read?.others ?? lines.keys())
     if (typeof other === "number") push(lines[other]!);
@@ -3505,9 +3522,10 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
       visibility.set(o, fn);
       return fn;
     };
-    const properties = bestEffort
-      ? undefined
+    const { properties, producer } = bestEffort
+      ? {}
       : await propertiesOf(first.doc, lib);
+    const byUnicode = drawsByUnicode(producer);
     const readable = readableLib(lib, bytes);
     const factsOf = ownFacts(
       { PDFDict, PDFHexString, PDFName, PDFNumber, PDFString },
@@ -3566,6 +3584,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
         masks,
         words,
         factsOf,
+        byUnicode,
       );
       const grounds = bestEffort ? pageGrounds(elements) : undefined;
       if (grounds) setGrounds(elements, grounds, pageBox);
@@ -4541,7 +4560,8 @@ interface XmpFields {
 }
 
 /**
- * Title, author, subject and keywords; undefined when there are none. pdf.js
+ * Title, author, subject and keywords, absent when there are none, and the
+ * program that wrote the file, which only says how it draws a number. pdf.js
  * reads the XMP with the rest, so a file whose XMP is too long for it
  * ({@link MAX_XMP_BYTES}) is asked through pdf-lib, which cannot read the
  * strings of a locked one.
@@ -4549,7 +4569,7 @@ interface XmpFields {
 async function propertiesOf(
   doc: Opened["doc"],
   lib: import("pdf-lib").PDFDocument | null,
-): Promise<ScannedProperties | undefined> {
+): Promise<{ properties?: ScannedProperties; producer?: string }> {
   let info: Record<string, unknown> = {};
   let xmp: XmpFields | null = null;
   try {
@@ -4563,9 +4583,10 @@ async function propertiesOf(
         Author: lib.getAuthor(),
         Subject: lib.getSubject(),
         Keywords: lib.getKeywords(),
+        Producer: lib.getProducer(),
       };
   } catch {
-    return undefined;
+    return {};
   }
   const clean = (v: unknown): string => {
     const text = Array.isArray(v) ? v.join(", ") : v;
@@ -4583,7 +4604,11 @@ async function propertiesOf(
     const value = clean(info[infoKey]) || clean(xmp?.get(xmpKey));
     if (value) properties[key] = value;
   }
-  return Object.keys(properties).length > 0 ? properties : undefined;
+  const { Producer: producer } = info;
+  return {
+    ...(Object.keys(properties).length > 0 ? { properties } : {}),
+    ...(typeof producer === "string" ? { producer } : {}),
+  };
 }
 
 /** The plain text a scanned page carries, line by line, for coverage. */

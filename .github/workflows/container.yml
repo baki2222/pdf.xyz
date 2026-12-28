@@ -535,9 +535,10 @@ jobs:
       # own Chromium, each page read back for its size and words and compared
       # with the browser's own picture of the drawing; a ruler measured; files
       # that must be refused; controls that must be found wrong; and the
-      # start-up proof behind `svgToPdf`. It needs no network and gets none.
+      # start-up proof behind `svgToPdf`. It needs no network and gets none, so
+      # it is not started by pnpm, which the image would have to fetch first.
       - name: Worker image SVG to PDF proof (inside the built worker image)
-        run: docker run --rm --network none pdfxyz-worker:ci pnpm worker:svg-to-pdf-proof
+        run: docker run --rm --network none pdfxyz-worker:ci node --import tsx scripts/worker-svg-to-pdf-proof.ts
 
       # The container HEALTHCHECK / readiness probe must honestly report
       # not-configured (exit 2) when nothing is wired — it claims no job.

@@ -284,6 +284,8 @@ describe("the other pages that name these programs", () => {
     expect(
       guides.map((g) => g.slug).filter((slug) => NAMED.test(guideText(slug))),
     ).toEqual([
+      // Since 2026-12-28, for numbers in text that reads from the right.
+      "how-to-convert-pdf-to-powerpoint",
       "how-to-convert-bangla-pdf-to-word",
       "how-to-extract-text-from-a-bangla-pdf",
       "how-to-convert-pdf-to-text",
