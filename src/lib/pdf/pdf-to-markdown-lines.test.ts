@@ -473,6 +473,30 @@ describe("endedByHand", () => {
     ]);
   });
 
+  it("holds two lines to the text beside them, not to the wider text above", () => {
+    // Text over the whole page, and two columns under it: this is the first.
+    const lines = [
+      line(
+        "Some words about the club that go over the page from one side",
+        0,
+        500,
+      ),
+      line("to the other and stop here.", 1, 240),
+      line("The Lake Hall has a new roof made by a firm from Hull.", 3, 329),
+      line("It is open to all of you who want to come and look at it.", 4, 329),
+      line(
+        "Bring a cup and a plate to the lunch in the hall on Monday",
+        6,
+        340,
+      ),
+      line("and a chair if you have one.", 7, 180),
+    ];
+    const isNext = (i: number) => i === 1 || i === 3 || i === 5;
+    expect(endedByHand(lines, isNext)[3]).toBe(false);
+    // The control: without the text under them, only the wide one says.
+    expect(endedByHand(lines.slice(0, 4), isNext)[3]).toBe(true);
+  });
+
   it("takes the pieces of one printed line for one line", () => {
     const first = line("Anna Berg, 2", 0, 135);
     const raised = { ...line("nd", 0, 145), x: 137, y: 703 };

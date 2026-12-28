@@ -9,6 +9,7 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { PDFDocument, StandardFonts } from "pdf-lib";
+import { answeredFields } from "@/lib/pdf/form-answers";
 import * as markdownReader from "@/lib/pdf/pdf-to-markdown-read";
 import { extractTextWithOptions } from "@/lib/pdf/pdf-to-text-options";
 import type { PdfTextReader } from "@/lib/pdf/text";
@@ -161,6 +162,18 @@ it(
     expect(screen.queryByText(NOTE)).toBeNull();
   },
 );
+
+it("one field shown on two pages is one answer, and a radio group is one", () => {
+  const field = (fieldName: string, fieldValue: unknown) => ({
+    ...{ subtype: "Widget", fieldName, fieldValue },
+  });
+  const answered = answeredFields();
+  answered.add([field("name", "Ingrid"), field("size", "M")]);
+  answered.add([field("name", "Ingrid"), field("size", "M")]);
+  expect(answered.count).toBe(2);
+  answered.add([field("town", "Oslo")]);
+  expect(answered.count).toBe(3);
+});
 
 it("a form PDF to Text cannot read costs the count, not the text", async () => {
   let asked = 0;

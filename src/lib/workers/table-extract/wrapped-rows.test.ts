@@ -306,6 +306,59 @@ describe("what is no wrapped cell stays as it was printed", () => {
     ]);
   });
 
+  it("a cell whose second text stands two lines down", () => {
+    const rows = [
+      ["Item", "Price", "Amount"],
+      [
+        ["Oak table with", "two drawers and", "a lamp"],
+        ["85.00", "", "for each one"],
+        "340.00",
+      ],
+      ["Parasol", "120.00", "120.00"],
+      ["Delivery", "35.00", "35.00"],
+    ];
+    const runs = table([57, 250, 400], rows);
+    // The control: with its second line right under the first, it is a cell.
+    expect(rowsOf(runs).flat(2)).not.toContain("85.00 for each one");
+    rows[1]![1] = ["85.00", "for each one"];
+    expect(rowsOf(table([57, 250, 400], rows)).flat(2)).toContain(
+      "85.00 for each one",
+    );
+  });
+
+  it("two lines that both have every cell, though they read on", () => {
+    const rows = [
+      [
+        ["chairs, oak", "benches"],
+        ["dry", "wet"],
+        ["hall", "yard"],
+      ],
+      ["Parasol", "dry", "hall"],
+      ["Delivery", "wet", "yard"],
+      ["Lamps", "dry", "hall"],
+    ];
+    const texts = rowsOf(table([57, 250, 400], rows)).flat(2);
+    expect(texts).toContain("benches");
+    expect(texts).not.toContain("chairs, oak benches");
+  });
+
+  it("a heading near its first row, with a figure in it", () => {
+    const rows = [
+      [
+        ["Goods", "chairs"],
+        ["Pieces", "4"],
+        ["", "oak"],
+      ],
+      ["Parasol", "1", "green"],
+      ["Tables", "2", "pine"],
+      ["Lamps", "9", "brass"],
+    ];
+    const runs = table([57, 250, 400], rows, { side: "top" });
+    const texts = rowsOf(runs).flat(2);
+    expect(texts).toContain("4");
+    expect(texts).not.toContain("Goods chairs");
+  });
+
   it("amounts under one another", () => {
     const runs = table(
       [57, 330],
