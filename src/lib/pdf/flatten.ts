@@ -15,6 +15,7 @@ import {
   isDynamicXfa,
   readXfa,
 } from "./annot-flags";
+import { drawFieldIn } from "./auto-text";
 import { PdfEngineError } from "./engine";
 import { DYNAMIC_XFA_MESSAGE } from "./flatten-copy";
 import { repairFieldTree } from "./form-tree";
@@ -544,7 +545,7 @@ export async function flattenFormFields(
       if (!fieldIsUnseen(field) && field.needsAppearancesUpdate()) {
         const face = faces.get(field);
         if (!face || !redraw?.(field, face))
-          field.defaultUpdateAppearances(face ?? font);
+          drawFieldIn(lib, field, face ?? font);
       }
     } catch {
       skipped.push({ name, reason: SKIP.undrawable });

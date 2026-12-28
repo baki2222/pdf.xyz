@@ -16,6 +16,7 @@ import {
 import * as fontkit from "fontkit";
 import { describe, expect, it } from "vitest";
 import { renderPdfPages, type RenderedPage } from "@/tests/pdf-render";
+import { MULTILINE_AUTO_SIZE } from "./auto-text";
 import { embedFieldFaces, letterClusters } from "./form-field-text";
 import { applyFormValues } from "./forms";
 import { fontPack } from "./font-packs";
@@ -405,6 +406,27 @@ describe("the field's own settings", () => {
     );
     const da = (wide.field as PDFTextField).acroField.getDefaultAppearance();
     expect(da).toMatch(/\s0 Tf/);
+  });
+
+  it("keeps an ordinary size in a box of several lines, whatever the alphabet", async () => {
+    // Wave 14, forms-2: a two-word answer was drawn as tall as the box.
+    const lines = (f: PDFTextField) => f.enableMultiline();
+    const tall = { box: { y: 100, height: 150 } };
+    const short = await readBack(
+      await fill(await textForm(lines, tall), MIXED),
+    );
+    expect(short.shown.map((s) => s.size)).toEqual(
+      short.shown.map(() => MULTILINE_AUTO_SIZE),
+    );
+    // Controls: a size the author chose, and an answer that needs less.
+    const chosen = await readBack(
+      await fill(await textForm(lines, { ...tall, size: 30 }), MIXED),
+    );
+    expect(chosen.shown[0]!.size).toBe(30);
+    const long = await readBack(
+      await fill(await textForm(lines, tall), `${MIXED} `.repeat(90).trim()),
+    );
+    expect(long.shown[0]!.size).toBeLessThan(MULTILINE_AUTO_SIZE);
   });
 
   it("puts one letter with its marks in each comb cell", async () => {

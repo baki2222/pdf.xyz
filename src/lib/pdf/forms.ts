@@ -10,10 +10,18 @@ import {
   PDFOptionList,
   PDFRadioGroup,
   PDFSignature,
+  PDFString,
   PDFTextField,
+  adjustDimsForRotation,
+  cleanText,
+  defaultTextFieldAppearanceProvider,
+  layoutCombedText,
+  lineSplit,
+  reduceRotation,
   type PDFField,
   type PDFFont,
 } from "pdf-lib";
+import { drawFieldIn, drawMissingFields, type AutoTextLib } from "./auto-text";
 import {
   drawFieldText,
   embedFieldFaces,
@@ -225,9 +233,26 @@ function optionFor(
 type FieldInk = PDFFont | FieldFaces;
 const isFaces = (ink: FieldInk): ink is FieldFaces => Array.isArray(ink);
 
+/** What `auto-text.ts` needs of pdf-lib. */
+const AUTO_TEXT_LIB: AutoTextLib = {
+  PDFDict,
+  PDFDropdown,
+  PDFHexString,
+  PDFName,
+  PDFOptionList,
+  PDFString,
+  PDFTextField,
+  adjustDimsForRotation,
+  cleanText,
+  defaultTextFieldAppearanceProvider,
+  layoutCombedText,
+  lineSplit,
+  reduceRotation,
+};
+
 /** Draw a field's appearance in `ink`, whatever it showed before. */
 function drawIn(field: PDFField, ink: FieldInk): void {
-  if (!isFaces(ink)) field.defaultUpdateAppearances(ink);
+  if (!isFaces(ink)) drawFieldIn(AUTO_TEXT_LIB, field, ink);
   else if (
     field instanceof PDFTextField ||
     field instanceof PDFDropdown ||
@@ -830,7 +855,11 @@ export async function applyFormValues(
   if (flattenRequested && fields.length > 0) {
     try {
       const flatDoc = await loadPdf(filledBytes);
-      flatDoc.getForm().flatten();
+      // pdf-lib draws what still lacks a drawing before it flattens, and it
+      // would set an automatic text as large as its box.
+      const flatForm = flatDoc.getForm();
+      drawMissingFields(AUTO_TEXT_LIB, flatForm);
+      flatForm.flatten();
       stampProducer(flatDoc);
       return { ...unflattened, bytes: await flatDoc.save(), flattened: true };
     } catch {

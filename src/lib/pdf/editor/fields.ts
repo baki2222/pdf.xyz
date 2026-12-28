@@ -1,6 +1,7 @@
 import type { PDFDocument, PDFFont, PDFPage } from "pdf-lib";
 import type { repairFieldTree } from "../form-tree";
 import type { PdfLibModule } from "../pdf-lib";
+import { drawFieldIn, fitAutomatically } from "../auto-text";
 import { PdfEngineError } from "../engine";
 import { assertFormFieldTextDrawable } from "../unicode-font";
 import {
@@ -214,7 +215,7 @@ export function fillFileFields(
         throw new PdfEngineError(`“${name}” takes at most ${max} characters.`);
       }
       field.setText(text);
-      field.defaultUpdateAppearances(font);
+      drawFieldIn(lib, field, font);
     } else if (field instanceof lib.PDFCheckBox) {
       if (value === true || value === "Yes") field.check();
       else field.uncheck();
@@ -235,7 +236,7 @@ export function fillFileFields(
       )
         field.select(text);
       else throw new PdfEngineError(`“${text}” is not an option of “${name}”.`);
-      field.defaultUpdateAppearances(font);
+      drawFieldIn(lib, field, font);
     } else {
       throw new PdfEngineError(
         `The form field “${name}” can't be filled here.`,
@@ -359,6 +360,7 @@ export function writeNewFields(
         if (f.multiline) field.enableMultiline();
         if (f.value) field.setText(f.value);
         field.addToPage(page, place(f));
+        fitAutomatically(lib, field, font);
         break;
       }
       case "checkbox": {
@@ -372,6 +374,7 @@ export function writeNewFields(
         field.addOptions(f.options.map((o) => o.trim()));
         if (f.value) field.select(f.value);
         field.addToPage(page, place(f));
+        fitAutomatically(lib, field, font);
         break;
       }
       case "radio": {

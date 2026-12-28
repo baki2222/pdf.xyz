@@ -517,7 +517,7 @@ export async function createFormFields(
   const before = (field: PDFField, spec: NewFormField) =>
     props?.beforeAddToPage(field, spec, lib);
   const after = (field: PDFField, spec: NewFormField) =>
-    props?.afterAddToPage(field, spec, lib, doc);
+    props?.afterAddToPage(field, spec, lib, doc, form.getDefaultFont());
 
   for (const spec of specs) {
     const page = pages[spec.page - 1];
