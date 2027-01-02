@@ -50,9 +50,13 @@ export const AI_SPEND_CEILING = {
    * `results.ai.usage` rows large enough to replace the 250-run guess, and
    * no such corpus was assembled for this renewal. The ceiling itself
    * enforces: `/api/worker/operations` reported `aiSpend.enforced: true`
-   * that day. The next decision is due when this date expires again.
+   * that day.
+   *
+   * RENEWED AGAIN 2027-01-02, five weeks early, and for the same reason:
+   * there is still no corpus large enough. The endpoint reported
+   * `enforced: true` again. The next decision is due when this date expires again.
    */
-  provisionalSince: "2026-11-10",
+  provisionalSince: "2027-01-02",
   /**
    * ENFORCED, not estimated: the output budget translate actually sends, so it
    * is the most output tokens a single run can produce. Imported rather than
