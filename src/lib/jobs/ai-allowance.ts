@@ -248,10 +248,15 @@ export const AI_CHARACTER_ALLOWANCE_BASIS = {
    * page still publishes 30,774 characters that day. Re-measuring needs
    * evidence of how real visitors use the allowance (`results.ai.usage` rows
    * and limiter hits). The spend ceiling's renewal on 2026-11-10 says the same:
-   * traffic, not effort, supplies that, and no such corpus exists yet. The
-   * next decision is due when this date expires again.
+   * traffic, not effort, supplies that, and no such corpus exists yet.
+   *
+   * RENEWED AGAIN 2027-01-02, seven weeks early, so that it does not expire on
+   * top of another change. Still not re-measured: both inputs are as they were,
+   * the live translate page publishes 30,774 characters, and there is still no
+   * corpus of real use to measure from. The next decision is due when this date
+   * expires again.
    */
-  provisionalSince: "2026-11-21",
+  provisionalSince: "2027-01-02",
   /** The PUBLISHED figure. The bucket is this times the extractor headroom. */
   derivedFrom: "TRANSLATE_MAX_INPUT_CHARS × aiRunsPerDayPerClient",
   /** Why pages lost: the measured density spread this budget maps onto. */
